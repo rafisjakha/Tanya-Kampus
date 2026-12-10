@@ -162,15 +162,10 @@
               <button class="chip" data-status="answered">Terjawab</button>
             </div>
             <span class="spacer"></span>
-            <span class="muted small-text">Pertanyaan "tidak ditemukan" menunjukkan knowledge yang masih kurang.</span>
+            <span class="muted small-text">Dikelompokkan per percakapan (user yang sama, jeda maks. 10 menit). Pertanyaan "tidak ditemukan" menunjukkan knowledge yang masih kurang.</span>
           </div>
-          <div class="table-wrap">
-            <table class="stack">
-              <thead><tr><th>Waktu</th><th>Pertanyaan</th><th>Status</th><th>LLM</th><th class="num">Skor</th><th>Kanal</th><th>Feedback</th></tr></thead>
-              <tbody id="logs-body"></tbody>
-            </table>
-            <p id="logs-empty" class="empty" hidden>Belum ada log.</p>
-          </div>
+          <div id="logs-groups" class="conv-list"></div>
+          <p id="logs-empty" class="empty" hidden>Belum ada log.</p>
         </section>
       </main>
     </div>

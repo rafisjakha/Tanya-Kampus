@@ -38,6 +38,7 @@ from .formatting import (
     API_DOWN,
     BUSY,
     DOWNLOAD_FAILED,
+    HANDLER_FAILED,
     HELP,
     MENU_TEXT,
     NO_QUESTION,
@@ -385,7 +386,10 @@ async def on_feedback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer("Maaf, feedback gagal dikirim.", show_alert=False)
         return
     await query.answer("Terima kasih atas masukanmu!")
-    await query.edit_message_reply_markup(reply_markup=None)
+    try:  # tombol yang ditekan dua kali: markup sudah dihapus pada tekanan pertama
+        await query.edit_message_reply_markup(reply_markup=None)
+    except BadRequest as exc:
+        log.debug("Tombol feedback tidak bisa dihapus: %s", exc)
 
 
 async def on_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -430,6 +434,18 @@ async def on_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE):
     log.exception("Error tak tertangani", exc_info=context.error)
+    if isinstance(context.error, BadRequest) and "not modified" in str(context.error).lower():
+        return  # tombol ditekan dua kali dan sejenisnya: tidak ada yang perlu diberitahukan
+    # Jangan biarkan pengguna menunggu tanpa balasan: beri tahu bahwa pesannya gagal diproses.
+    query = getattr(update, "callback_query", None)
+    message = getattr(update, "effective_message", None)
+    try:
+        if query is not None:  # tombol: cukup notifikasi kecil, bukan pesan baru di chat
+            await query.answer(HANDLER_FAILED)
+        elif message is not None:
+            await message.reply_text(HANDLER_FAILED)
+    except Exception:  # noqa: BLE001 - mis. koneksi ke Telegram sedang putus; sudah dicatat di atas
+        log.warning("Gagal mengirim pemberitahuan error ke pengguna", exc_info=True)
 
 
 # --- aplikasi -------------------------------------------------------------------------------------
@@ -447,7 +463,12 @@ async def _post_init(app: Application):
         app.bot_data["start_kb_shown"].add(user_id)
         await app.bot.send_message(chat_id, session_expired_text(settings.session_timeout_seconds), reply_markup=start_keyboard())
 
-    app.bot_data["sessions"] = Sessions(settings.session_timeout_seconds, on_expire)
+    sessions = Sessions(settings.session_timeout_seconds, on_expire,
+                        store_path=settings.data_dir / "bot_sessions.json")  # bertahan saat bot restart
+    app.bot_data["sessions"] = sessions
+    restored = await sessions.restore()
+    if restored:
+        log.info("Memulihkan %d sesi percakapan dari sebelum restart", restored)
     await app.bot.set_my_commands([
         ("start", "Mulai dan cara pakai"),
         ("menu", "Tampilkan tombol menu"),

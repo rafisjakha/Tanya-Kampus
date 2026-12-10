@@ -31,6 +31,7 @@ from .prompt import (
 )
 from .search import Hit, Retriever
 from .textclean import clean_answer
+from .timetable import Timetable, answer_schedule, load_timetable
 
 # Pesan lebih panjang langsung memakai pesan 'tidak ditemukan' baku (hemat kuota). Cukup longgar supaya cerita
 # kendala yang panjang tetap sampai ke LLM dan diarahkan ke kontak yang tepat.
@@ -109,6 +110,7 @@ class Pipeline:
         self.llm = llm
         self.settings = settings
         self._directory_cache: tuple[int, str] | None = None  # (index_version, isi direktori)
+        self._timetable_cache: tuple[int, Timetable | None] | None = None  # (index_version, jadwal kuliah)
 
     # -- cache --------------------------------------------------------------------------------
 
@@ -131,6 +133,15 @@ class Pipeline:
         text = "\n\n".join(r["content"] for r in rows)[:DIRECTORY_MAX_CHARS].strip()
         self._directory_cache = (version, text)
         return text
+
+    def _timetable(self, conn, version: int) -> Timetable | None:
+        """Baris dokumen jadwal kuliah terindeks. Dibaca ulang hanya bila indeks berubah."""
+        cached = self._timetable_cache
+        if cached and cached[0] == version:
+            return cached[1]
+        tt = load_timetable(conn)
+        self._timetable_cache = (version, tt)
+        return tt
 
     def _cache_get(self, conn, key: str) -> dict | None:
         ttl = self.settings.cache_ttl_hours
@@ -209,10 +220,10 @@ class Pipeline:
             text = raw[len(NOT_FOUND_TOKEN):].lstrip(" :.-\n").strip()
             if not text or _CITATION_RE.search(text):
                 text = NOT_FOUND_MESSAGE
-            return "not_found", text
+            return "not_found", clean_answer(text)
         if not raw or _CITATION_RE.search(raw):
             return "not_found", NOT_FOUND_MESSAGE
-        return "answered", raw
+        return "answered", clean_answer(raw)
 
     # -- inti -----------------------------------------------------------------------------------
 
@@ -244,16 +255,27 @@ class Pipeline:
         if not question:
             return finish("not_found", NOT_FOUND_MESSAGE)
 
-        # 0. pesan lanjutan dilengkapi dari riwayat chat; log tetap mencatat pesan asli
+        now = now or now_local(self.settings.timezone)
+
+        # 0. jadwal kuliah per kelas/ruang dijawab langsung dari baris jadwal (tanpa LLM); bila kurang jelas,
+        #    bertanya balik (kelas, angkatan, hari). Pesan lain lanjut ke RAG.
+        if category in (None, "akademik"):
+            with db() as conn:
+                tt = self._timetable(conn, get_index_version(conn))
+            reply = answer_schedule(tt, question, history, now) if tt else None
+            if reply:
+                text, with_source = reply
+                return finish("answered", text, [tt.source()] if with_source else [])
+
+        # 1. pesan lanjutan dilengkapi dari riwayat chat; log tetap mencatat pesan asli
         search_q = self._standalone(question, history, used)
         if search_q != question:
             standalone = search_q
         # waktu server: "hari ini"/"besok"/"sekarang" diganti nama hari sebenarnya (baris jadwal memuat nama hari)
-        now = now or now_local(self.settings.timezone)
         now_text = describe_now(now, self.settings.timezone)
         search_q = resolve_relative_days(search_q, now)
 
-        # 1. cache jawaban untuk pertanyaan yang sama pada versi indeks yang sama
+        # 2. cache jawaban untuk pertanyaan yang sama pada versi indeks yang sama
         time_sensitive = bool(_TIME_SENSITIVE_RE.search(search_q))
         with db() as conn:
             version = get_index_version(conn)
@@ -264,7 +286,7 @@ class Pipeline:
             return finish("answered", cached["answer"], json.loads(cached["sources_json"]),
                           cached["top_score"], cached=True)
 
-        # 2. retrieval + ambang skor
+        # 3. retrieval + ambang skor
         hits = self.retriever.search(search_q, category=category)
         debug_hits = [h.to_debug() for h in hits]
         top = hits[0].score if hits else None
@@ -272,7 +294,7 @@ class Pipeline:
             status, text = self._llm_fallback(search_q, now_text, directory, used)
             return finish(status, text, top=top, hits=debug_hits)
 
-        # 3. generate
+        # 4. generate
         used[0] += 1
         try:
             raw = self.llm.generate(SYSTEM_PROMPT, build_prompt(search_q, hits, now_text, directory))

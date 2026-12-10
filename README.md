@@ -113,6 +113,17 @@ uvicorn app.main:app --reload --port 8001
 # Docs API:     http://127.0.0.1:8001/docs
 ```
 
+Untuk pengembangan, API dan bot (mode dev, auto-restart) bisa dinyalakan dan dimatikan sekaligus:
+
+```bash
+python -m scripts.dev start      # keduanya di latar belakang, log di data/dev/api.log dan data/dev/bot.log
+python -m scripts.dev status     # jalan atau tidak, plus cek /health API
+python -m scripts.dev logs       # ikuti log keduanya (Ctrl+C keluar, proses tetap jalan)
+python -m scripts.dev stop       # matikan keduanya
+python -m scripts.dev restart bot   # satu layanan saja: api atau bot
+python -m scripts.dev run        # keduanya di terminal ini, Ctrl+C mematikan semuanya (juga tombol Run VS Code di scripts/dev.py)
+```
+
 `python -m scripts.doctor --live` sekaligus menguji model embedding, satu panggilan LLM, token Telegram, dan API yang sedang jalan. Jalankan setelah `.env` terisi.
 
 Login dengan `ADMIN_USERNAME` dan `ADMIN_PASSWORD` dari `.env`. Admin dibuat otomatis saat API pertama kali jalan. Untuk admin tambahan atau reset password: `python -m scripts.create_admin`.

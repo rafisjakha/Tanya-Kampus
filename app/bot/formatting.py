@@ -88,6 +88,7 @@ def is_start_text(text: str) -> bool:
     """Pesan yang dikirim saat tombol "Mulai" (keyboard balasan) ditekan."""
     return text.strip().casefold() in {"mulai", "▶️ mulai", "▶ mulai"}
 API_DOWN = "Maaf, layanan sedang tidak bisa dihubungi. Coba lagi beberapa saat lagi."
+HANDLER_FAILED = "Maaf, pesanmu gagal diproses karena ada kendala. Coba kirim ulang ya."
 
 
 _CITATION_RE = re.compile(r"[ \t]*(?:\[\d+\])+")
@@ -171,7 +172,7 @@ class ChatHistory:
     Hanya beberapa giliran terakhir dan kedaluwarsa setelah `ttl` detik tanpa pesan baru; hilang saat bot restart.
     """
 
-    def __init__(self, ttl: float = 600, max_turns: int = 3, clock=time.monotonic):
+    def __init__(self, ttl: float = 600, max_turns: int = 6, clock=time.monotonic):
         self.ttl, self.max_turns, self._clock = ttl, max_turns, clock
         self._turns: dict[int, list[tuple[float, str, str]]] = {}
 

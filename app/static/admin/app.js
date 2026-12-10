@@ -714,31 +714,94 @@
     refreshLogs();
   }));
 
+  // Satu percakapan = pertanyaan dari user dan kanal yang sama dengan jeda antar pertanyaan paling lama
+  // CONV_GAP_MIN menit (sama dengan lama bot mengingat riwayat chat).
+  const CONV_GAP_MIN = 10;
+
+  function groupConversations(rows) {
+    const asc = [...rows].sort((a, b) => a.id - b.id);
+    const last = new Map(); // channel|user -> percakapan terakhir milik user itu
+    const groups = [];
+    for (const r of asc) {
+      const who = `${r.channel}|${r.user_ref ?? ''}`;
+      const t = parseDate(r.created_at)?.getTime() ?? 0;
+      let g = last.get(who);
+      if (!g || t - g.end > CONV_GAP_MIN * 60000) {
+        g = { key: `${who}|${r.id}`, channel: r.channel, user: r.user_ref, start: t, end: t, rows: [] };
+        groups.push(g);
+        last.set(who, g);
+      }
+      g.rows.push(r);
+      g.end = t;
+    }
+    return groups.sort((a, b) => b.end - a.end || b.rows.at(-1).id - a.rows.at(-1).id);
+  }
+
+  function fmtRange(g) {
+    const s = new Date(g.start), e = new Date(g.end);
+    const first = s.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+    if (g.rows.length === 1) return first;
+    const sameDay = s.toDateString() === e.toDateString();
+    return first + ' – ' + e.toLocaleString('id-ID', sameDay ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function logRows(rows, opened) {
+    return rows.flatMap((r) => {
+      const detail = h('tr', { class: 'detail', hidden: !opened.has(String(r.id)), 'data-id': r.id }, h('td', { colspan: 7 },
+        h('div', { class: 'detail-body' },
+          h('div', {}, h('strong', {}, 'Jawaban: '), r.answer || '-'),
+          r.sources.length > 0 && h('div', {}, h('strong', {}, 'Sumber: '), r.sources.map((s) => `[${s.n}] ${s.title}`).join('; ')),
+          r.error && h('div', { class: 'error' }, 'Error: ' + r.error),
+          h('div', { class: 'muted small-text' }, `${r.latency_ms ?? '-'} ms${r.cached ? ' · cache' : ''}`))));
+      const row = h('tr', { class: 'clickable', tabindex: '0' },
+        h('td', {}, fmtDateTime(r.created_at)),
+        h('td', { 'data-label': 'Pertanyaan' }, r.question),
+        h('td', { 'data-label': 'Status' }, h('span', { class: 'badge ' + r.status }, STATUS_LABEL[r.status] || r.status)),
+        h('td', { 'data-label': 'LLM' }, llmCell(r)),
+        h('td', { class: 'num', 'data-label': 'Skor' }, r.top_score === null ? '-' : r.top_score.toFixed(3)),
+        h('td', { 'data-label': 'Kanal' }, r.channel),
+        h('td', { 'data-label': 'Feedback' }, r.feedback === 1 ? 'Membantu' : r.feedback === -1 ? 'Tidak membantu' : '-'));
+      const toggle = () => { detail.hidden = !detail.hidden; };
+      row.addEventListener('click', toggle);
+      row.addEventListener('keydown', (e) => { if (e.key === 'Enter') toggle(); });
+      return [row, detail];
+    });
+  }
+
+  function conversationCard(g, openGroups, openedRows) {
+    const count = (st) => g.rows.filter((r) => r.status === st).length;
+    const flags = ['error', 'not_found'].filter((st) => count(st) > 0)
+      .map((st) => h('span', { class: 'badge ' + st }, `${count(st)} ${STATUS_LABEL[st]}`));
+    const first = g.rows[0].question;
+    const preview = first.length > 90 ? first.slice(0, 87) + '...' : first;
+    const who = g.user ? `User ${g.user}` : 'Tanpa user';
+    return h('details', { class: 'conv card', open: openGroups.has(g.key), 'data-key': g.key },
+      h('summary', {},
+        h('div', { class: 'conv-main' },
+          h('div', { class: 'conv-title' }, who, h('span', { class: 'count' }, g.channel)),
+          h('div', { class: 'conv-preview' }, preview)),
+        h('div', { class: 'conv-meta' },
+          ...flags,
+          h('span', {}, `${g.rows.length} pertanyaan`),
+          h('span', {}, fmtRange(g)),
+          h('span', { class: 'conv-chev', 'aria-hidden': 'true' }))),
+      h('div', { class: 'conv-body table-wrap' },
+        h('table', { class: 'stack' },
+          h('thead', {}, h('tr', {}, ...['Waktu', 'Pertanyaan', 'Status', 'LLM', 'Skor', 'Kanal', 'Feedback']
+            .map((t) => h('th', t === 'Skor' ? { class: 'num' } : {}, t)))),
+          h('tbody', {}, ...logRows(g.rows, openedRows)))));
+  }
+
   async function refreshLogs() {
     try {
-      const rows = await api('/logs?limit=100' + (logStatus ? '&status=' + logStatus : ''));
-      const opened = new Set($$('#logs-body tr.detail:not([hidden])').map((t) => t.dataset.id));
-      $('#logs-empty').hidden = rows.length > 0;
-      $('#logs-body').replaceChildren(...rows.flatMap((r) => {
-        const detail = h('tr', { class: 'detail', hidden: !opened.has(String(r.id)), 'data-id': r.id }, h('td', { colspan: 7 },
-          h('div', { class: 'detail-body' },
-            h('div', {}, h('strong', {}, 'Jawaban: '), r.answer || '-'),
-            r.sources.length > 0 && h('div', {}, h('strong', {}, 'Sumber: '), r.sources.map((s) => `[${s.n}] ${s.title}`).join('; ')),
-            r.error && h('div', { class: 'error' }, 'Error: ' + r.error),
-            h('div', { class: 'muted small-text' }, `${r.latency_ms ?? '-'} ms${r.cached ? ' · cache' : ''}${r.user_ref ? ' · user ' + r.user_ref : ''}`))));
-        const row = h('tr', { class: 'clickable', tabindex: '0' },
-          h('td', {}, fmtDateTime(r.created_at)),
-          h('td', { 'data-label': 'Pertanyaan' }, r.question),
-          h('td', { 'data-label': 'Status' }, h('span', { class: 'badge ' + r.status }, STATUS_LABEL[r.status] || r.status)),
-          h('td', { 'data-label': 'LLM' }, llmCell(r)),
-          h('td', { class: 'num', 'data-label': 'Skor' }, r.top_score === null ? '-' : r.top_score.toFixed(3)),
-          h('td', { 'data-label': 'Kanal' }, r.channel),
-          h('td', { 'data-label': 'Feedback' }, r.feedback === 1 ? 'Membantu' : r.feedback === -1 ? 'Tidak membantu' : '-'));
-        const toggle = () => { detail.hidden = !detail.hidden; };
-        row.addEventListener('click', toggle);
-        row.addEventListener('keydown', (e) => { if (e.key === 'Enter') toggle(); });
-        return [row, detail];
-      }));
+      // semua status diambil supaya percakapan tetap utuh; filter memilih percakapan yang memuat status itu
+      const rows = await api('/logs?limit=200');
+      const openGroups = new Set($$('#logs-groups details.conv[open]').map((d) => d.dataset.key));
+      const openedRows = new Set($$('#logs-groups tr.detail:not([hidden])').map((t) => t.dataset.id));
+      const groups = groupConversations(rows).filter((g) => !logStatus || g.rows.some((r) => r.status === logStatus));
+      $('#logs-empty').hidden = groups.length > 0;
+      $('#logs-empty').textContent = rows.length ? 'Tidak ada percakapan dengan status ini.' : 'Belum ada log.';
+      $('#logs-groups').replaceChildren(...groups.map((g) => conversationCard(g, openGroups, openedRows)));
     } catch (ex) { toast(ex.message, true); }
   }
 

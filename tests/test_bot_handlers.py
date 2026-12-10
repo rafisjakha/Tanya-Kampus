@@ -121,6 +121,28 @@ def test_feedback_callback():
     query.edit_message_reply_markup.assert_awaited_with(reply_markup=None)
 
 
+def test_feedback_ditekan_dua_kali_tidak_jadi_error():
+    from telegram.error import BadRequest
+
+    api = FakeApi()
+    query = SimpleNamespace(data="fb:5:1", answer=AsyncMock(),
+                            edit_message_reply_markup=AsyncMock(side_effect=BadRequest("Message is not modified")))
+    run(bot.on_feedback(SimpleNamespace(callback_query=query), make_context(api)))
+    assert api.feedbacks == [(5, 1)]
+    query.answer.assert_awaited_with("Terima kasih atas masukanmu!")
+
+
+def test_error_pada_tombol_dijawab_notifikasi_bukan_pesan_baru():
+    from app.bot.formatting import HANDLER_FAILED
+
+    msg = SimpleNamespace(reply_text=AsyncMock())
+    query = SimpleNamespace(answer=AsyncMock())
+    upd = SimpleNamespace(callback_query=query, effective_message=msg)
+    run(bot.on_error(upd, SimpleNamespace(error=RuntimeError("boom"))))
+    query.answer.assert_awaited_with(HANDLER_FAILED)
+    msg.reply_text.assert_not_awaited()
+
+
 def test_upload_dokumen_hanya_admin():
     api = FakeApi()
     doc = SimpleNamespace(file_name="panduan.pdf", file_size=1000, get_file=AsyncMock())
