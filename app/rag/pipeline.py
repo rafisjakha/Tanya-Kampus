@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from ..about import about_answer, identity_answer, is_about_question, is_identity_question
 from ..config import Settings
 from ..db import db, get_index_version
 from .clock import describe_now, now_local, resolve_relative_days
@@ -41,12 +42,14 @@ DIRECTORY_MAX_CHARS = 3000  # batas supaya direktori tidak menghabiskan token di
 FALLBACK_SOURCE_RATIO = 0.9  # tanpa sitasi dari LLM: sumber tambahan harus sedekat 90% dari skor sumber terbaik
 REWRITE_MAX_WORDS = 15  # pesan lebih panjang dianggap sudah berdiri sendiri (tanpa panggilan LLM tambahan)
 HISTORY_MAX_TURNS = 3
-HISTORY_MAX_CHARS = 300
+HISTORY_MAX_CHARS = 600  # cukup untuk ringkasan topik beserta daftar pilihannya (jawaban bertahap)
 # jawaban yang bergantung pada waktu sekarang tidak boleh dipakai ulang dari cache
 _TIME_SENSITIVE_RE = re.compile(r"\b(selanjutnya|berikutnya|nanti|tanggal|jam\s+berapa|jam\s+\d{2}\.\d{2}|minggu\s+ini|bulan\s+ini)\b", re.I)
 _CITATION_RE = re.compile(r"\[(\d+)\]")
 ERROR_MESSAGE = "Maaf, layanan jawaban sedang bermasalah. Coba lagi beberapa saat lagi."
 _NORM_RE = re.compile(r"[^\w\s]", re.UNICODE)
+# Jawaban di cache hanya berlaku untuk versi prompt yang membuatnya: prompt diubah = cache lama tidak dipakai lagi.
+_PROMPT_VERSION = hashlib.sha1(SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:8]
 
 
 @dataclass
@@ -115,7 +118,7 @@ class Pipeline:
     # -- cache --------------------------------------------------------------------------------
 
     def _cache_key(self, version: int, question: str, category: str | None) -> str:
-        raw = f"{version}|{category or ''}|{normalize_question(question)}"
+        raw = f"{_PROMPT_VERSION}|{version}|{category or ''}|{normalize_question(question)}"
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
     def _directory(self, conn, version: int) -> str:
@@ -257,7 +260,13 @@ class Pipeline:
 
         now = now or now_local(self.settings.timezone)
 
-        # 0. jadwal kuliah per kelas/ruang dijawab langsung dari baris jadwal (tanpa LLM); bila kurang jelas,
+        # 0. "siapa yang membuat kamu?" dijawab dengan data tim yang tetap (tanpa LLM, tidak bisa salah sebut nama)
+        if is_about_question(question):
+            return finish("answered", about_answer())
+        if is_identity_question(question):
+            return finish("answered", identity_answer())
+
+        # jadwal kuliah per kelas/ruang dijawab langsung dari baris jadwal (tanpa LLM); bila kurang jelas,
         #    bertanya balik (kelas, angkatan, hari). Pesan lain lanjut ke RAG.
         if category in (None, "akademik"):
             with db() as conn:

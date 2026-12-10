@@ -7,6 +7,7 @@ Dokumentasi API: http://127.0.0.1:8001/docs
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
@@ -113,5 +114,36 @@ def root():
     return RedirectResponse("/admin/")
 
 
+class AdminStaticFiles(StaticFiles):
+    """File panel admin selalu dicek ulang ke server (ETag), supaya perubahan langsung terlihat tanpa hard refresh.
+    Tanpa header ini browser boleh memakai index.html/app.js lama dari cache."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+VERSIONED_ASSETS = ("style.css", "theme.js", "app.js")
+
+
+def admin_index_html() -> str:
+    """index.html dengan nomor versi pada CSS/JS (dari isi filenya): begitu app.js berubah, alamatnya ikut berubah,
+    sehingga browser tidak mungkin memakai app.js lama bersama index.html baru."""
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    for name in VERSIONED_ASSETS:
+        path = STATIC_DIR / name
+        if path.exists():
+            version = hashlib.sha1(path.read_bytes()).hexdigest()[:10]
+            html = html.replace(f'"{name}"', f'"{name}?v={version}"')
+    return html
+
+
+@app.get("/admin/", include_in_schema=False)
+@app.get("/admin/index.html", include_in_schema=False)
+def admin_index():
+    return HTMLResponse(admin_index_html(), headers={"Cache-Control": "no-cache"})
+
+
 if STATIC_DIR.exists():
-    app.mount("/admin", StaticFiles(directory=STATIC_DIR, html=True), name="admin")
+    app.mount("/admin", AdminStaticFiles(directory=STATIC_DIR, html=True), name="admin")

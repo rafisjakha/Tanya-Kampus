@@ -454,7 +454,7 @@ async def _post_init(app: Application):
     settings: Settings = app.bot_data["settings"]
     app.bot_data["api"] = ApiClient(settings)
     app.bot_data["cooldown"] = Cooldown(settings.bot_cooldown_seconds)
-    app.bot_data["history"] = ChatHistory()
+    app.bot_data["history"] = ChatHistory(store_path=settings.data_dir / "bot_history.json")  # bertahan saat restart
     app.bot_data["start_guard"] = Cooldown(START_GUARD_SECONDS)
     app.bot_data["start_kb_shown"] = set()
 

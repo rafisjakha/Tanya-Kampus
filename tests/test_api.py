@@ -1,3 +1,5 @@
+import pytest
+
 from app.db import db
 from tests.conftest import SAMPLE_MD
 
@@ -71,7 +73,7 @@ def test_pertanyaan_di_luar_dokumen_not_found(client, indexed_doc, stub_llm):
     )
     body = r.json()
     assert body["status"] == "not_found" and not body["found"]
-    assert "belum menemukan" in body["answer"]
+    assert "belum nemu info" in body["answer"]
 
 
 def test_not_found_disusun_llm(client, indexed_doc, stub_llm):
@@ -343,3 +345,41 @@ def test_tanpa_sitasi_sumber_yang_jauh_dari_yang_terbaik_tidak_ikut():
     close = [hit(1, 0.84), hit(2, 0.80), hit(3, 0.49)]
     assert [s["doc_id"] for s in _cited_sources("Jawaban tanpa nomor.", close)] == [1, 2]
     assert [s["doc_id"] for s in _cited_sources("Jawaban [3].", hits)] == [3]  # sitasi eksplisit tetap dihormati
+
+
+@pytest.mark.parametrize("question", ["siapa pengembangmu?", "siapa yang bikin bot ini?", "inventornya siapa sih?"])
+def test_pertanyaan_pembuat_bot_dijawab_tanpa_llm(client, indexed_doc, stub_llm, question):
+    from app import deps
+
+    pipeline = client.app.dependency_overrides[deps.get_pipeline]()
+    res = pipeline.ask(question)
+    assert res.status == "answered" and "Muhammad Raihan Fadani (Project Manager)" in res.answer
+    assert "Rafi Athallah Sjakha" in res.answer and "/about" in res.answer
+    assert stub_llm.calls == 0
+
+
+def test_pembuat_hal_lain_tidak_dianggap_pertanyaan_tentang_bot():
+    from app.about import is_about_question
+
+    assert not is_about_question("siapa pembuat template KP?")
+    assert not is_about_question("halo, kamu siapa?")
+
+
+@pytest.mark.parametrize("question", ["nama kamu siapa?", "nama kamu????", "halo, kamu siapa?"])
+def test_pertanyaan_identitas_dijawab_nama_bot_tanpa_llm(client, indexed_doc, stub_llm, question):
+    from app import deps
+
+    pipeline = client.app.dependency_overrides[deps.get_pipeline]()
+    res = pipeline.ask(question)
+    assert res.answer.startswith("Aku Tanya Kampus") and "Raihan" not in res.answer
+    assert stub_llm.calls == 0
+
+
+def test_panel_admin_memakai_versi_aset(client):
+    import re
+
+    r = client.get("/admin/")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    assert re.search(r'src="app\.js\?v=[0-9a-f]{10}"', r.text)
+    assert re.search(r'href="style\.css\?v=[0-9a-f]{10}"', r.text)
+    assert client.get("/admin/app.js?v=abc").status_code == 200

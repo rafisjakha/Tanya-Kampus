@@ -44,6 +44,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 16.5h.01"/></svg>
           <span class="nav-label">Tes Tanya</span>
         </button>
+        <button role="tab" data-tab="insights" class="tab" title="Insight" aria-label="Insight">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+          <span class="nav-label">Insight</span>
+        </button>
         <button role="tab" data-tab="logs" class="tab" title="Log" aria-label="Log">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>
           <span class="nav-label">Log</span>
@@ -150,6 +154,37 @@
             </div>
           </form>
           <div id="ask-result"></div>
+        </section>
+
+        <!-- INSIGHT -->
+        <section id="tab-insights" class="panel" hidden>
+          <div class="toolbar">
+            <div class="chips" id="insight-period">
+              <button class="chip" data-days="7">7 hari</button>
+              <button class="chip active" data-days="30">30 hari</button>
+              <button class="chip" data-days="0">Semua</button>
+            </div>
+            <span class="spacer"></span>
+            <span class="muted small-text">Pertanyaan dari menu Tes Tanya tidak dihitung.</span>
+          </div>
+          <div id="insight-summary" class="insight-stats"></div>
+          <div class="insight-grid">
+            <div class="card insight-card">
+              <div class="sec-head"><h2>Topik paling sering ditanya</h2></div>
+              <div id="insight-topics" class="insight-topics"></div>
+            </div>
+            <div class="card insight-card">
+              <div class="sec-head"><h2>Pertanyaan paling sering</h2></div>
+              <ol id="insight-frequent" class="insight-frequent"></ol>
+            </div>
+          </div>
+          <div class="card insight-card">
+            <div class="sec-head wrap">
+              <h2>Knowledge yang perlu ditambah</h2>
+              <span class="muted small-text">Dari pertanyaan yang tidak terjawab dan jawaban yang dinilai "Kurang tepat"</span>
+            </div>
+            <div id="insight-gaps" class="insight-gaps"></div>
+          </div>
         </section>
 
         <!-- LOG -->

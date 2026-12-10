@@ -65,3 +65,42 @@ def test_tanpa_file_penyimpanan_tetap_jalan():
     sessions = Sessions(180)
     sessions.touch(1, 10)  # di luar event loop: tanpa tugas hitung mundur, tanpa file
     assert sessions.is_active(1)
+
+
+def test_riwayat_chat_bertahan_saat_restart(tmp_path):
+    from app.bot.formatting import ChatHistory
+
+    store = tmp_path / "history.json"
+    wall = [1_000_000.0]
+    before = ChatHistory(ttl=600, store_path=store, clock=lambda: 50.0, wall_clock=lambda: wall[0])
+    before.add(1, "besok itu ada kelas apa aja di kampus?", "Boleh aku tahu kamu kelas mana?")
+
+    wall[0] += 14  # bot restart 14 detik kemudian; jam monotonic proses baru mulai dari nol lagi
+    after = ChatHistory(ttl=600, store_path=store, clock=lambda: 3.0, wall_clock=lambda: wall[0])
+    assert after.get(1) == [("besok itu ada kelas apa aja di kampus?", "Boleh aku tahu kamu kelas mana?")]
+
+    wall[0] += 600  # sudah melewati ttl: tidak dimuat lagi
+    assert ChatHistory(ttl=600, store_path=store, clock=lambda: 0.0, wall_clock=lambda: wall[0]).get(1) == []
+
+
+def test_riwayat_dikosongkan_saat_start_ikut_tersimpan(tmp_path):
+    from app.bot.formatting import ChatHistory
+
+    store = tmp_path / "history.json"
+    h = ChatHistory(store_path=store)
+    h.add(1, "q", "a")
+    h.clear(1)
+    assert ChatHistory(store_path=store).get(1) == []
+
+
+def test_riwayat_disimpan_ringkas(tmp_path):
+    from app.bot.formatting import HISTORY_ANSWER_CHARS, ChatHistory
+
+    store = tmp_path / "history.json"
+    clock = [0.0]
+    h = ChatHistory(ttl=600, store_path=store, clock=lambda: clock[0])
+    h.add(1, "jadwal seminggu kelas 003", "x" * 5000)  # jawaban jadwal seminggu bisa panjang
+    assert len(json.loads(store.read_text())["1"][0][2]) == HISTORY_ANSWER_CHARS
+    clock[0] = 700.0  # pengguna 1 sudah lama diam
+    h.add(2, "halo", "hai")
+    assert set(json.loads(store.read_text())) == {"2"}  # riwayat kedaluwarsa dibuang dari file

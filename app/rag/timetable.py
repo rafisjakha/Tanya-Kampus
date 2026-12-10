@@ -29,7 +29,6 @@ ROOM_TYPES = {"K": "ruang kelas", "L": "lab"}
 CAMPUSES = {"B": "Kampus B Halimun"}
 HISTORY_TURNS = 6  # sama dengan ChatHistory bot; tulis ulang LLM tetap hanya memakai 3 giliran terakhir
 FRAGMENT_MAX_WORDS = 6
-CLOSING = "Semoga membantu ya!"
 
 
 # --- data jadwal --------------------------------------------------------------------------------
@@ -45,7 +44,10 @@ class Row:
     lecturer: str
     class_code: str
 
-    def covers(self, hhmm: str) -> bool:
+    def covers(self, hhmm: str, until: str | None = None) -> bool:
+        """Berlangsung pada jam itu, atau (bila `until` ada) beririsan dengan rentang hhmm-until."""
+        if until:
+            return self.start < until and self.end > hhmm
         return self.start <= hhmm < self.end
 
 
@@ -178,6 +180,7 @@ class Query:
     day_label: str | None = None
     week: bool = False
     time: str | None = None  # "HH.MM"
+    time_end: str | None = None  # akhir rentang ("jam 1 sampai jam 3"), atau None untuk satu titik waktu
     now: bool = False
     course: str | None = None
     bare: str | None = None  # balasan berupa angka saja; artinya ditentukan dari konteks
@@ -199,6 +202,15 @@ _REL_DAYS = (
 )
 _NOW_RE = re.compile(r"\b(sekarang|skrg|skrng|saat ini|sedang|berlangsung|lagi (?:ada|dipakai|dipake|kelas|kuliah))\b")
 _TIME_RE = re.compile(r"\b(?:jam|pukul|pkl)\s*(\d{1,2})(?:[.:](\d{2}))?\b")
+_TIME_RANGE_RE = re.compile(
+    r"\b(?:jam|pukul|pkl)\s*(\d{1,2})(?:[.:](\d{2}))?\s*(?:-|–|sampai|sampe|smpe|smp|hingga|s/d|sd|ke)\s*"
+    r"(?:jam|pukul|pkl)?\s*(\d{1,2})(?:[.:](\d{2}))?\b")
+
+
+def _hhmm(hour: str, minute: str | None) -> str:
+    h = int(hour)
+    h += 12 if h < 6 else 0  # "jam 1" = 13.00; tidak ada kuliah sebelum jam 6 pagi
+    return f"{h:02d}.{minute or '00'}"
 _ASKS_WHEN_RE = re.compile(r"\b(kapan|jam berapa|di ?mana|ruang berapa)\b")
 _ANGKATAN_RE = re.compile(r"\b(?:angkatan|angk|akt)\s*'?\s*(\d{4}|\d{2})\b")
 _AFTER_ANGKATAN_RE = re.compile(r"\s*[,/-]?\s*(?:kelas|kls)?\s*(?:reg\s*-?\s*)?(\d{1,3})\b")
@@ -296,13 +308,15 @@ def _parse(text: str, tt: Timetable, now: datetime) -> tuple[Query, str | None]:
     if q.day is None and (m := _DAY_RE.search(t_days)):
         q.day = {"jum'at": "Jumat"}.get(m.group(1), m.group(1).capitalize())
         q.day_label = f"hari {q.day}"
-    if m := _TIME_RE.search(t):
-        hour = int(m.group(1))
-        hour += 12 if hour < 6 else 0  # "jam 1" = 13.00; tidak ada kuliah sebelum jam 6 pagi
-        q.time = f"{hour:02d}.{m.group(2) or '00'}"
+    if m := _TIME_RANGE_RE.search(t):
+        q.time, q.time_end = _hhmm(m.group(1), m.group(2)), _hhmm(m.group(3), m.group(4))
+        if q.time_end <= q.time:
+            q.time_end = None
+    elif m := _TIME_RE.search(t):
+        q.time = _hhmm(m.group(1), m.group(2))
     elif _NOW_RE.search(t):
         q.now, q.time = True, f"{now:%H.%M}"
-    if (q.now or q.time) and q.day is None and not q.week:
+    if q.now and q.day is None and not q.week:  # "sekarang" selalu hari ini; jam lain mengikuti hari dari konteks
         q.day, q.day_label = day_name(now), f"hari ini ({day_name(now)})"
 
     # ruang kosong / ruangan apa saja, dan nama mata kuliah
@@ -349,6 +363,10 @@ def _merge(old: Query, new: Query, tt: Timetable, kind: str) -> Query:
             q.room, q.floor, q.free, q.rooms_general = None, None, False, False
         if new.mode != "lecturer":
             q.lecturer = None
+        if kind == "query" and old.mode is not None:
+            # topik berganti (mis. ruang kosong -> nama dosen): hari, jam, dan mata kuliah topik lama tidak dibawa
+            q.day = q.day_label = q.time = q.time_end = q.course = None
+            q.week = q.now = False
         q.mode = new.mode
     if new.lecturer:
         q.lecturer = new.lecturer
@@ -362,13 +380,13 @@ def _merge(old: Query, new: Query, tt: Timetable, kind: str) -> Query:
     q.free = q.free or new.free
     q.rooms_general = q.rooms_general or new.rooms_general
     if new.week:
-        q.week, q.day, q.day_label, q.time, q.now = True, None, None, None, False
+        q.week, q.day, q.day_label, q.time, q.time_end, q.now = True, None, None, None, None, False
     if new.day:
         q.day, q.day_label, q.week = new.day, new.day_label, False
-        if not new.time:
-            q.time, q.now = None, False
+        if not new.time and q.now:  # "sekarang" tidak berlaku untuk hari lain; jam yang disebut tetap dipakai
+            q.time, q.time_end, q.now = None, None, False
     if new.time:
-        q.time, q.now = new.time, new.now
+        q.time, q.time_end, q.now = new.time, new.time_end, new.now
     has_own_when = new.day or new.week or new.time
     if new.course:
         q.course = new.course
@@ -402,10 +420,19 @@ def understand(tt: Timetable, question: str, history: list[tuple[str, str]] | No
             ctx = None
     if ctx is not None and ctx.mode is None:
         ctx.mode = "class"
+    if ctx is not None and ctx.time and ctx.day is None and not ctx.week:  # jam tanpa hari: hari ini
+        ctx.day, ctx.day_label = day_name(now), f"hari ini ({day_name(now)})"
     return ctx
 
 
 # --- menyusun jawaban ---------------------------------------------------------------------------
+
+def _when(q: "Query") -> str:
+    if q.now:
+        return f"Sekarang ({q.day}, {q.time})"
+    span = f"{q.time}-{q.time_end}" if q.time_end else q.time
+    return f"{_cap(q.day_label)} jam {span}"
+
 
 def _cap(text: str) -> str:
     return text[:1].upper() + text[1:]
@@ -467,7 +494,7 @@ def _answer_class(tt: Timetable, q: Query) -> tuple[str, bool]:
             nums = sorted((c for c in tt.classes.values() if c.angkatan == q.angkatan), key=lambda c: c.number)
             return (f"Angkatan 20{q.angkatan:02d} punya kelas {', '.join(c.suffix for c in nums)}. "
                     "Kamu kelas yang mana?"), False
-        return ("Boleh aku tahu kamu kelas mana? Sebut kode kelasnya (mis. "
+        return ("Kamu kelas mana? Sebut kode kelasnya (mis. "
                 f"{_example_code(tt)}), atau angkatan dan nomor kelasnya (mis. angkatan 2023 kelas 003)."), False
 
     found, others = _candidates(tt, q)
@@ -486,8 +513,8 @@ def _answer_class(tt: Timetable, q: Query) -> tuple[str, bool]:
         rows = [r for r in rows if r.course == q.course]
         label = f"{q.course} untuk {label}"
     if not (q.day or q.week or q.time or q.course):
-        return (f"Mau lihat jadwal {label} hari apa? Sebut harinya (mis. Senin, hari ini, atau besok), "
-                "atau ketik \"seminggu\" untuk semua hari."), False
+        return (f"Oke, {label}. Mau lihat jadwal hari apa? Sebut aja harinya (mis. Senin, hari ini, besok), "
+                "atau ketik \"seminggu\"."), False
 
     note = ""
     if others:
@@ -502,30 +529,31 @@ def _answer_class(tt: Timetable, q: Query) -> tuple[str, bool]:
             day_rows = _by_time(r for r in rows if r.day == day)
             if day_rows:
                 parts.append(f"{day}:\n" + "\n".join(_row_for_class(r) for r in day_rows))
-        return f"Baik, ini jadwal {label} dalam seminggu:\n\n" + "\n\n".join(parts) + f"{note}\n\n{CLOSING}", True
+        return f"Jadwal {label} dalam seminggu:\n\n" + "\n\n".join(parts) + note, True
 
     day_rows = _by_time(r for r in rows if r.day == q.day)
     if q.time:
-        ongoing = [r for r in day_rows if r.covers(q.time)]
-        when = f"Sekarang ({q.day}, {q.time})" if q.now else f"{_cap(q.day_label)} jam {q.time}"
+        ongoing = [r for r in day_rows if r.covers(q.time, q.time_end)]
+        when = _when(q)
         if ongoing:
-            text = f"{when}, {label} ada:\n" + "\n".join(_row_for_class(r) for r in ongoing)
+            text = f"{when}, {label} lagi ada kuliah ini:\n" + "\n".join(_row_for_class(r) for r in ongoing)
         else:
-            later = [r for r in day_rows if r.start > q.time]
+            later = [r for r in day_rows if r.start >= (q.time_end or q.time) and not r.covers(q.time, q.time_end)]
             text = f"{when}, {label} tidak sedang ada kuliah."
             if later:
-                text += "\n\nKuliah berikutnya di hari itu:\n" + _row_for_class(later[0])
+                text += " Kuliah berikutnya:\n" + _row_for_class(later[0])
             else:
-                text += " Di hari itu juga tidak ada kuliah lagi untuk kelas ini."
-        return f"{text}{note}\n\n{CLOSING}", True
+                text += " Setelah itu juga sudah nggak ada kuliah lagi di hari itu."
+        return f"{text}{note}", True
     if not day_rows:
         days = [d for d in DAYS if any(r.day == d for r in rows)]
-        text = f"{_cap(q.day_label)}, {label} tidak ada jadwal kuliah."
+        text = f"{_cap(q.day_label)}, {label} nggak ada jadwal kuliah."
         if days:
-            text += f" Kelas ini ada kuliah di hari {', '.join(days)}."
+            text += f" Kuliahnya ada di hari {', '.join(days)}."
         return f"{text}{note}", True
-    return (f"Baik, ini jadwal {label} {q.day_label}:\n" + "\n".join(_row_for_class(r) for r in day_rows)
-            + f"{note}\n\n{CLOSING}"), True
+    count = f"{len(day_rows)} kuliah" if len(day_rows) > 1 else "satu kuliah"
+    return (f"{_cap(q.day_label)}, {label} ada {count}:\n" + "\n".join(_row_for_class(r) for r in day_rows)
+            + note), True
 
 
 def _answer_room(tt: Timetable, q: Query) -> tuple[str, bool]:
@@ -561,33 +589,32 @@ def _answer_room(tt: Timetable, q: Query) -> tuple[str, bool]:
             day_rows = _by_time(r for r in in_scope if r.day == day)
             if day_rows:
                 parts.append(f"{day}:\n" + "\n".join(_row_for_room(r, with_room=False) for r in day_rows))
-        return f"Baik, ini pemakaian {scope} dalam seminggu:\n\n" + "\n\n".join(parts) + f"\n\n{CLOSING}", True
+        return f"Pemakaian {scope} dalam seminggu:\n\n" + "\n\n".join(parts), True
 
     day_rows = [r for r in in_scope if r.day == q.day]
     if q.time:
-        when = f"Sekarang ({q.day}, {q.time})" if q.now else f"{_cap(q.day_label)} jam {q.time}"
-        used = sorted((r for r in day_rows if r.covers(q.time)), key=lambda r: r.room)
+        when = _when(q)
+        used = sorted((r for r in day_rows if r.covers(q.time, q.time_end)), key=lambda r: r.room)
         if q.free:
             free = [r for r in rooms if r not in {u.room for u in used}]
             if not free:
                 return f"{when}, semua {scope} sedang dipakai.", True
             return (f"{when}, {scope} yang kosong menurut jadwal:\n" + "\n".join(f"- {describe_room(r)}" for r in free)
-                    + "\n\nJadwal tidak mencatat pemakaian di luar kuliah, jadi tetap cek di lokasi ya."), True
+                    + "\n\nTapi ini cuma dari jadwal kuliah ya, jadi tetap cek langsung di lokasi."), True
         if not used:
             return f"{when}, {scope} tidak sedang dipakai kuliah menurut jadwal.", True
-        return (f"{when}, {scope} yang sedang dipakai kuliah:\n" + "\n".join(_row_for_room(r) for r in used)
-                + f"\n\n{CLOSING}"), True
+        return f"{when}, {scope} yang sedang dipakai kuliah:\n" + "\n".join(_row_for_room(r) for r in used), True
     if not day_rows:
         return f"{_cap(q.day_label)}, {scope} tidak dipakai kuliah menurut jadwal.", True
     if single:
         lines = [_row_for_room(r, with_room=False) for r in _by_time(day_rows)]
-        return f"Baik, ini pemakaian {scope} {q.day_label}:\n" + "\n".join(lines) + f"\n\n{CLOSING}", True
+        return f"Pemakaian {scope} {q.day_label}:\n" + "\n".join(lines), True
     lines = []
     for room in rooms:
         slots = [f"{r.start}-{r.end}" for r in _by_time(x for x in day_rows if x.room == room)]
         if slots:
             lines.append(f"- {describe_room(room)}: {', '.join(slots)}")
-    return (f"Baik, ini {scope} yang dipakai kuliah {q.day_label}:\n" + "\n".join(lines)
+    return (f"{_cap(q.day_label)}, ini {scope} yang dipakai kuliah:\n" + "\n".join(lines)
             + "\n\nMau tahu kelas apa yang ada di satu ruang? Sebut ruangnya, mis. \"ruang 404\"."), True
 
 
@@ -617,12 +644,12 @@ def _lecturer_section(tt: Timetable, code: str, q: Query) -> str:
     if q.day:
         day_rows = _by_time(r for r in rows if r.day == q.day)
         if q.time:
-            when = f"Sekarang ({q.day}, {q.time})" if q.now else f"{_cap(q.day_label)} jam {q.time}"
-            ongoing = [r for r in day_rows if r.covers(q.time)]
+            when = _when(q)
+            ongoing = [r for r in day_rows if r.covers(q.time, q.time_end)]
             if ongoing:
                 return f"{when}, {who} sedang mengajar:\n" + "\n".join(_lecturer_line(r) for r in ongoing)
             text = f"{when}, {who} tidak sedang mengajar menurut jadwal."
-            later = [r for r in day_rows if r.start > q.time]
+            later = [r for r in day_rows if r.start >= (q.time_end or q.time) and not r.covers(q.time, q.time_end)]
             if later:
                 text += "\nJadwal berikutnya di hari itu:\n" + _lecturer_line(later[0])
             return text
@@ -647,9 +674,8 @@ def _answer_lecturer(tt: Timetable, q: Query) -> tuple[str, bool]:
     sections = [_lecturer_section(tt, code, q) for code in q.lecturer]
     body = "\n\n".join(sections)
     if q.day or q.week:
-        lead = "Baik, ini infonya ya.\n\n"
-        return f"{lead}{body}\n\n{CLOSING}", True
-    ask = "Mau lihat jadwal mengajarnya? Sebut harinya (mis. Senin atau hari ini), atau ketik \"seminggu\"."
+        return body, True
+    ask = "Mau lihat jadwal mengajarnya juga? Sebut aja harinya, atau ketik \"seminggu\"."
     return f"{body}\n\n{ask}", True
 
 

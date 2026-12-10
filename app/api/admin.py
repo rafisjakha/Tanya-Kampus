@@ -9,6 +9,7 @@ from ..config import Settings, get_settings
 from ..db import db
 from ..ingestion import ocr
 from ..ingestion.service import DEFAULT_CATEGORIES
+from ..insights import summarize
 from ..rag.llm import KEY_VARS, LLM_CHOICES, LLM_LABELS, SwitchableLLM
 from .schemas import LlmChoiceIn
 from ..security import require_admin, warn_if_insecure
@@ -129,6 +130,25 @@ def stats():
             "feedback_down": one("SELECT COUNT(*) FROM feedback WHERE rating = -1"),
             "by_day": by_day,
         }
+
+
+@router.get("/insights")
+def insights(days: int = Query(default=30, ge=0, le=3650)):
+    """Topik yang paling sering ditanya dan knowledge yang perlu ditambah. days=0 berarti semua waktu.
+    Pertanyaan dari menu Tes Tanya (admin-test) tidak dihitung."""
+    sql = """
+        SELECT q.question, q.status, q.created_at, q.channel, q.user_ref, f.rating AS feedback
+        FROM query_log q LEFT JOIN feedback f ON f.query_id = q.id
+        WHERE q.channel != 'admin-test'
+    """
+    params: list = []
+    if days:
+        sql += " AND q.created_at >= datetime('now', ?)"
+        params.append(f"-{days} days")
+    sql += " ORDER BY q.id DESC"
+    with db() as conn:
+        rows = [dict(r) for r in conn.execute(sql, params)]
+    return {"days": days, **summarize(rows)}
 
 
 @router.get("/logs")

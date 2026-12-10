@@ -32,3 +32,13 @@ def test_sitasi_penuh_lebar_dibersihkan_juga():
 
 def test_penekanan_satu_bintang_dibuang():
     assert clean_answer("Hai! Aku *Tanya Kampus*, asisten Prodi.") == "Hai! Aku Tanya Kampus, asisten Prodi."
+
+
+def test_spasi_khusus_dan_perintah_terpotong_dirapikan():
+    assert clean_answer("Silakan\u202fketik / about ya, 10 / 2 = 5") == "Silakan ketik /about ya, 10 / 2 = 5"
+
+
+def test_sitasi_karangan_model_dibersihkan():
+    raw = "Unggah bukti lewat sistem [3]c.i. Hubungi LAAK (loket lantai dasar) [Direktori Kontak]."
+    assert clean_answer(raw) == "Unggah bukti lewat sistem [3]. Hubungi LAAK (loket lantai dasar)."
+    assert clean_answer("Lihat pasal 3[2] dan [1].") == "Lihat pasal 3[2] dan [1]."

@@ -76,7 +76,7 @@ def test_semua_baris_terbaca(tt):
 def test_kelas_003_hari_ini_hanya_baris_kelas_itu(tt):
     text, with_source = ask(tt, "kalo kelas 003 ada matkul apa aja hari ini?")
     assert with_source
-    assert "S1IT-KJ-23-003 (angkatan 2023) hari ini (Kamis)" in text
+    assert "Hari ini (Kamis), kelas S1IT-KJ-23-003 (angkatan 2023)" in text
     assert "06.30-08.30 BLOCKCHAIN di RKB.KJ.404 (ruang kelas, Kampus B Halimun, lantai 4)" in text
     assert "S1IT-KJ-23-001" not in text.split("Kalau maksudmu")[0]
     assert "S1IT-KJ-25-03" in text  # disebut sebagai kemungkinan angkatan lain
@@ -84,7 +84,7 @@ def test_kelas_003_hari_ini_hanya_baris_kelas_itu(tt):
 
 def test_pesan_lanjutan_mewarisi_hari(tt):
     text, _ = ask(tt, "kalo kelas 003 ada matkul apa aja hari ini?", "kalo kelas 001?")
-    assert "S1IT-KJ-23-001" in text and "hari ini (Kamis)" in text and "09.30-11.30 BLOCKCHAIN" in text
+    assert "S1IT-KJ-23-001" in text and "Hari ini (Kamis)" in text and "09.30-11.30 BLOCKCHAIN" in text
 
 
 def test_tanpa_kelas_ditanya_kelasnya(tt):
@@ -98,7 +98,7 @@ def test_nomor_ambigu_ditanya_angkatan_lalu_dijawab(tt):
     assert "S1IT-KJ-24-01" in text and "S1IT-KJ-25-01" in text and "JS1TI-26-REG-01" in text
     text, with_source = ask(tt, "hari ini ada kelas apa aja?", "kelas 01", "2024")
     assert with_source and "S1IT-KJ-24-01" in text
-    assert "tidak ada jadwal kuliah" in text and "Senin" in text  # 24-01 hanya kuliah hari Senin
+    assert "nggak ada jadwal kuliah" in text and "Senin" in text  # 24-01 hanya kuliah hari Senin
 
 
 def test_tanpa_hari_ditanya_harinya_lalu_seminggu(tt):
@@ -214,4 +214,24 @@ def test_beberapa_kode_dosen_sekaligus(tt):
 @pytest.mark.parametrize("reply", ["angkatan 2023 003", "2023 003", "angkatan 23 kelas 3", "23-003"])
 def test_angkatan_dan_nomor_dalam_satu_balasan(tt, reply):
     text, with_source = ask(tt, "kalo besok ada matkul apa aja?", reply)
-    assert with_source and "S1IT-KJ-23-003 (angkatan 2023) besok (Jumat)" in text and "PROYEK TI" in text
+    assert with_source and "Besok (Jumat), kelas S1IT-KJ-23-003 (angkatan 2023)" in text and "PROYEK TI" in text
+
+
+def test_rentang_jam_dan_ganti_hari_mempertahankan_jam(tt):
+    # Kamis 09.30-11.30 RKB.KJ.403 dan RLB.KJ.402 dipakai; 12.30-14.30 RKB.KJ.201
+    text, _ = ask(tt, "kalo jam 11 sampe jam 1 yang kosong dimana?")
+    assert "Hari ini (Kamis) jam 11.00-13.00" in text
+    assert "RKB.KJ.403" not in text and "RKB.KJ.201" not in text and "RKB.KJ.404" in text
+    text, _ = ask(tt, "kalo jam 11 sampe jam 1 yang kosong dimana?", "kalo besok?")
+    assert "Besok (Jumat) jam 11.00-13.00" in text  # jam tetap, hari berganti
+    text, _ = ask(tt, "kalo jam 11 sampe jam 1 yang kosong dimana?", "kalo besok?", "jam 8 sampe jam 9")
+    assert "Besok (Jumat) jam 08.00-09.00" in text and "RKB.KJ.403 (" not in text  # hari tetap besok
+
+
+def test_ganti_topik_tidak_membawa_hari_dan_jam(tt):
+    text, _ = ask(tt, "kalo jam 1 sampe jam 3 yang kosong dimana?", "dosen IAU tuh nama lengkapnya siapa ya?")
+    assert "Dosen dengan kode IAU adalah INDRA AULIA" in text and "jam 13.00" not in text
+    text, _ = ask(tt, "kelas 003 hari ini", "ruang 404 dipakai siapa aja?")
+    assert "hari apa" in text  # hari dari pertanyaan kelas tidak dibawa ke pertanyaan ruang
+    text, _ = ask(tt, "kelas 003 hari ini", "kalo kelas 001?")
+    assert "Hari ini (Kamis)" in text  # topik sama: hari tetap dibawa

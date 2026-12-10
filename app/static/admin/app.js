@@ -123,6 +123,7 @@
     const tab = currentTab();
     if (changed('llm')) loadLlm();
     if (changed('logs') && tab === 'logs') refreshLogs();
+    if (changed('logs') && tab === 'insights') refreshInsights();
     if ((changed('docs') || changed('logs')) && tab === 'docs') refreshDocs(); // ringkasan di Ikhtisar ikut bergerak
   }
 
@@ -234,6 +235,7 @@
   const PAGES = {
     docs: ['Ikhtisar', 'Kelola knowledge yang dipakai bot untuk menjawab.'],
     ask: ['Tes Tanya', 'Coba pertanyaan dan lihat skor tiap chunk sebelum dipakai mahasiswa.'],
+    insights: ['Insight', 'Topik yang paling sering ditanya, dan knowledge yang perlu ditambah.'],
     logs: ['Log', 'Pertanyaan yang masuk dari mahasiswa beserta hasilnya.'],
   };
 
@@ -256,6 +258,7 @@
     $$('.panel').forEach((p) => { p.hidden = p.id !== 'tab-' + name; });
     if (name === 'docs') refreshDocs();
     if (name === 'logs') refreshLogs();
+    if (name === 'insights') refreshInsights();
   }
   $$('.tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
   window.addEventListener('popstate', () => { if (!$('#view-app').hidden) selectTab(tabFromHash()); }); // tombol back/forward
@@ -802,6 +805,71 @@
       $('#logs-empty').hidden = groups.length > 0;
       $('#logs-empty').textContent = rows.length ? 'Tidak ada percakapan dengan status ini.' : 'Belum ada log.';
       $('#logs-groups').replaceChildren(...groups.map((g) => conversationCard(g, openGroups, openedRows)));
+    } catch (ex) { toast(ex.message, true); }
+  }
+
+  // ---------- insight ----------
+  let insightDays = 30;
+
+  $$('#insight-period .chip').forEach((c) => c.addEventListener('click', () => {
+    $$('#insight-period .chip').forEach((x) => x.classList.toggle('active', x === c));
+    insightDays = Number(c.dataset.days);
+    refreshInsights();
+  }));
+
+  const pct = (part, whole) => (whole ? Math.round((part / whole) * 100) : 0);
+
+  function insightStat(value, label, sub, cls = '') {
+    return h('div', { class: 'insight-stat ' + cls }, h('strong', {}, String(value)), h('span', {}, label),
+      sub && h('span', { class: 'muted small-text' }, sub));
+  }
+
+  function renderInsights(d) {
+    const period = d.days ? `${d.days} hari terakhir` : 'sejak awal';
+    $('#insight-summary').replaceChildren(
+      insightStat(d.total, 'Pertanyaan', period),
+      insightStat(`${pct(d.answered, d.total)}%`, 'Terjawab', `${d.answered} pertanyaan`),
+      insightStat(d.not_found, 'Tidak ditemukan', `${pct(d.not_found, d.total)}% dari semua`, d.not_found ? 'warn' : ''),
+      insightStat(d.down, 'Dinilai kurang tepat', 'lewat tombol 👎', d.down ? 'warn' : ''));
+
+    const max = Math.max(1, ...d.topics.map((t) => t.total));
+    $('#insight-topics').replaceChildren(...(d.topics.length ? d.topics.map((t) => h('div', { class: 'topic-row' },
+      h('div', { class: 'topic-name' }, t.topic),
+      h('div', { class: 'bar' }, h('i', { style: `width:${(t.total / max) * 100}%` })),
+      h('div', { class: 'topic-count' }, h('strong', {}, String(t.total)),
+        (t.not_found + t.down) > 0 && h('span', { class: 'badge not_found' }, `${t.not_found + t.down} belum terjawab`))))
+      : [h('p', { class: 'empty' }, 'Belum ada pertanyaan di periode ini.')]));
+
+    $('#insight-frequent').replaceChildren(...(d.frequent.length ? d.frequent.map((q) => h('li', {},
+      h('span', { class: 'q' }, q.question),
+      h('span', { class: 'muted small-text' }, q.topic),
+      h('span', { class: 'count' }, `${q.count}×`)))
+      : [h('p', { class: 'empty' }, 'Belum ada pertanyaan di periode ini.')]));
+
+    $('#insight-gaps').replaceChildren(...(d.gaps.length ? d.gaps.map((g) => h('details', { class: 'gap' },
+      h('summary', {},
+        h('div', { class: 'gap-main' },
+          h('strong', {}, g.topic),
+          h('span', { class: 'muted small-text' }, g.topic === 'Lainnya'
+            ? 'Topik di luar kategori: cek apakah masih dalam layanan Prodi sebelum menambah dokumen.'
+            : `Tambahkan dokumen yang menjawab pertanyaan seputar ${g.topic} di bawah.`)),
+        h('span', { class: 'badge not_found' }, `${g.count} pertanyaan`),
+        h('span', { class: 'conv-chev', 'aria-hidden': 'true' })),
+      h('ul', { class: 'gap-list' }, ...g.questions.map((q) => h('li', {},
+        h('span', { class: 'q' }, q.question),
+        h('span', { class: 'muted small-text' },
+          [q.count > 1 ? `${q.count}×` : null, q.down ? 'dinilai kurang tepat' : null, fmtDateTime(q.last)]
+            .filter(Boolean).join(' · ')))),
+        g.distinct > g.questions.length && h('li', { class: 'muted small-text' },
+          `dan ${g.distinct - g.questions.length} pertanyaan lain (lihat di menu Log)`))))
+      : [h('p', { class: 'empty' }, 'Semua pertanyaan di periode ini terjawab.')]));
+  }
+
+  async function refreshInsights() {
+    try {
+      const openGaps = new Set($$('#insight-gaps details[open] strong').map((x) => x.textContent));
+      renderInsights(await api('/insights?days=' + insightDays));
+      $$('#insight-gaps details').forEach((dt) => { if (openGaps.has($('strong', dt).textContent)) dt.open = true; });
     } catch (ex) { toast(ex.message, true); }
   }
 

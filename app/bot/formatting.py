@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import html
+import json
+import logging
 import re
 import time
+from pathlib import Path
 
+from ..about import LECTURER, PARTNER, PARTNER_HEAD, TEAM_NAME, developer_lines
 from ..rag.textclean import clean_answer
 
+_log = logging.getLogger("tanya_kampus.bot")
 TELEGRAM_LIMIT = 4096
 
 WELCOME = (
@@ -51,15 +56,9 @@ ABOUT = (
     "dan direvisi tiap tahun ajaran, sehingga informasi di grup percakapan sering simpang siur atau sudah tidak "
     "berlaku. Tanya Kampus menjadi kanal tanya-jawab otomatis yang konsisten, sekaligus mengurangi beban staf Prodi "
     "yang harus menjawab pertanyaan serupa berulang kali.\n\n"
-    "Mitra: Program Studi S1 Teknologi Informasi, Universitas Telkom Jakarta "
-    "(Kaprodi: Hertanto Suryoprayogo, S.Kom., M.Kom.)\n\n"
-    "Tim pengembang (Kelompok TK, Mata Kuliah Proyek TI):\n"
-    "- Muhammad Raihan Fadani (Project Manager)\n"
-    "- Muhammad Raia Pratama Putra Wibowo\n"
-    "- Agil Naufal Al Habib Gurning\n"
-    "- Rafi Athallah Sjakha\n"
-    "- David Chandra\n\n"
-    "Dosen pengampu: Syifa Nurgaida Yutia, S.Tr., M.T."
+    f"Mitra: {PARTNER} (Kaprodi: {PARTNER_HEAD})\n\n"
+    f"Tim pengembang ({TEAM_NAME}):\n{developer_lines()}\n\n"
+    f"Dosen pengampu: {LECTURER}"
 )
 
 def _duration(seconds: float) -> str:
@@ -166,15 +165,57 @@ class Cooldown:
         return True
 
 
+# Riwayat hanya dipakai untuk memahami pesan lanjutan: API memakai 600 karakter pertama jawaban, dan penjawab jadwal
+# hanya membaca pertanyaannya. Menyimpan lebih dari ini hanya membuang memori dan ruang disk.
+HISTORY_QUESTION_CHARS = 500
+HISTORY_ANSWER_CHARS = 600
+
+
 class ChatHistory:
     """Riwayat tanya-jawab singkat per pengguna (di memori) supaya pesan lanjutan bisa dipahami.
 
-    Hanya beberapa giliran terakhir dan kedaluwarsa setelah `ttl` detik tanpa pesan baru; hilang saat bot restart.
+    Hanya beberapa giliran terakhir dan kedaluwarsa setelah `ttl` detik tanpa pesan baru. Bila `store_path` diisi,
+    riwayat disimpan ke file JSON dan dimuat lagi saat bot menyala, supaya restart bot (deploy, atau mode dev yang
+    memuat ulang bot tiap kode berubah) tidak memutus percakapan yang sedang berjalan.
     """
 
-    def __init__(self, ttl: float = 600, max_turns: int = 6, clock=time.monotonic):
-        self.ttl, self.max_turns, self._clock = ttl, max_turns, clock
+    def __init__(self, ttl: float = 600, max_turns: int = 6, clock=time.monotonic,
+                 store_path: Path | None = None, wall_clock=time.time):
+        self.ttl, self.max_turns, self._clock, self._wall = ttl, max_turns, clock, wall_clock
+        self._store = Path(store_path) if store_path else None
         self._turns: dict[int, list[tuple[float, str, str]]] = {}
+        self._load()
+
+    def _load(self) -> None:
+        if not self._store or not self._store.exists():
+            return
+        try:
+            data = json.loads(self._store.read_text())
+            mono, wall = self._clock(), self._wall()
+            for user, turns in data.items():  # waktu disimpan sebagai jam dinding, diubah balik ke jam monotonic
+                kept = [(mono - (wall - float(ts)), str(q), str(a)) for ts, q, a in turns if wall - float(ts) < self.ttl]
+                if kept:
+                    self._turns[int(user)] = kept[-self.max_turns:]
+        except (OSError, ValueError, TypeError):
+            _log.warning("File riwayat chat %s tidak terbaca, diabaikan", self._store)
+            self._turns = {}
+
+    def _save(self) -> None:
+        if not self._store:
+            return
+        mono, wall = self._clock(), self._wall()
+        data = {}
+        for u, turns in self._turns.items():  # riwayat yang sudah kedaluwarsa tidak ikut disimpan
+            live = [(wall - (mono - t), q, a) for t, q, a in turns if mono - t < self.ttl]
+            if live:
+                data[str(u)] = live
+        try:
+            self._store.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._store.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False))
+            tmp.replace(self._store)
+        except OSError:
+            _log.warning("Gagal menyimpan riwayat chat ke %s", self._store, exc_info=True)
 
     def get(self, user_id: int) -> list[tuple[str, str]]:
         now = self._clock()
@@ -188,10 +229,12 @@ class ChatHistory:
     def add(self, user_id: int, question: str, answer: str) -> None:
         now = self._clock()
         turns = [t for t in self._turns.get(user_id, []) if now - t[0] < self.ttl]
-        turns.append((now, question, answer))
+        turns.append((now, question[:HISTORY_QUESTION_CHARS], answer[:HISTORY_ANSWER_CHARS]))
         self._turns[user_id] = turns[-self.max_turns:]
         if len(self._turns) > 5000:  # bersihkan pengguna yang sudah lama diam
             self._turns = {u: ts for u, ts in self._turns.items() if ts and now - ts[-1][0] < self.ttl}
+        self._save()
 
     def clear(self, user_id: int) -> None:
-        self._turns.pop(user_id, None)
+        if self._turns.pop(user_id, None) is not None:
+            self._save()
