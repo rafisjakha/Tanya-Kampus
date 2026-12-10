@@ -44,7 +44,7 @@ Ketentuan dokumen:
 
 - **Format:** PDF berbasis teks atau DOCX lebih baik daripada hasil scan. Scan tetap bisa dibaca lewat OCR, tetapi perlu diperiksa ulang.
 - **Versi:** kirim versi terbaru beserta **tanggal berlakunya**. Bila ada beberapa versi, bot mengutamakan yang terbaru.
-- **Izin:** tandai dokumen yang **boleh dibagikan** ke mahasiswa. Isi dokumen dikirim ke penyedia LLM (Groq atau Gemini) saat menyusun jawaban, jadi **dokumen internal yang tidak boleh dipublikasikan sebaiknya tidak dimasukkan**.
+- **Izin:** tandai dokumen yang **boleh dibagikan** ke mahasiswa. Isi dokumen dikirim ke penyedia LLM (Groq) saat menyusun jawaban, jadi **dokumen internal yang tidak boleh dipublikasikan sebaiknya tidak dimasukkan**.
 
 ## 4. Direktori kontak rujukan (mohon diisi Prodi)
 

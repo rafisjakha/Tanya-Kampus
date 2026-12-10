@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from ..about import LECTURER, PARTNER, PARTNER_HEAD, TEAM_NAME, developer_lines
-from ..rag.textclean import clean_answer
+from ..rag.textclean import clean_answer, clip_middle
 
 _log = logging.getLogger("tanya_kampus.bot")
 TELEGRAM_LIMIT = 4096
@@ -165,7 +165,7 @@ class Cooldown:
         return True
 
 
-# Riwayat hanya dipakai untuk memahami pesan lanjutan: API memakai 600 karakter pertama jawaban, dan penjawab jadwal
+# Riwayat hanya dipakai untuk memahami pesan lanjutan: API memakai 600 karakter jawaban (awal dan akhir), dan penjawab jadwal
 # hanya membaca pertanyaannya. Menyimpan lebih dari ini hanya membuang memori dan ruang disk.
 HISTORY_QUESTION_CHARS = 500
 HISTORY_ANSWER_CHARS = 600
@@ -179,7 +179,7 @@ class ChatHistory:
     memuat ulang bot tiap kode berubah) tidak memutus percakapan yang sedang berjalan.
     """
 
-    def __init__(self, ttl: float = 600, max_turns: int = 6, clock=time.monotonic,
+    def __init__(self, ttl: float = 600, max_turns: int = 10, clock=time.monotonic,
                  store_path: Path | None = None, wall_clock=time.time):
         self.ttl, self.max_turns, self._clock, self._wall = ttl, max_turns, clock, wall_clock
         self._store = Path(store_path) if store_path else None
@@ -229,7 +229,7 @@ class ChatHistory:
     def add(self, user_id: int, question: str, answer: str) -> None:
         now = self._clock()
         turns = [t for t in self._turns.get(user_id, []) if now - t[0] < self.ttl]
-        turns.append((now, question[:HISTORY_QUESTION_CHARS], answer[:HISTORY_ANSWER_CHARS]))
+        turns.append((now, question[:HISTORY_QUESTION_CHARS], clip_middle(answer, HISTORY_ANSWER_CHARS)))
         self._turns[user_id] = turns[-self.max_turns:]
         if len(self._turns) > 5000:  # bersihkan pengguna yang sudah lama diam
             self._turns = {u: ts for u, ts in self._turns.items() if ts and now - ts[-1][0] < self.ttl}

@@ -45,8 +45,6 @@ def check_packages(settings: Settings) -> list[Check]:
     }
     if settings.embedding_backend in ("sentence-transformers", "st"):
         required["sentence_transformers"] = "sentence-transformers (model embedding)"
-    if settings.llm_provider == "gemini":
-        required["google.genai"] = "google-genai (Gemini)"
     out = []
     for mod, label in required.items():
         try:
@@ -61,7 +59,6 @@ def check_packages(settings: Settings) -> list[Check]:
 # penyedia LLM -> (variabel .env, atribut Settings, tempat mengambil kunci)
 LLM_KEYS = {
     "groq": ("GROQ_API_KEY", "groq_api_key", "https://console.groq.com/keys"),
-    "gemini": ("GEMINI_API_KEY", "gemini_api_key", "https://aistudio.google.com/apikey"),
 }
 
 

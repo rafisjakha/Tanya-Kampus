@@ -25,14 +25,16 @@ from .prompt import (
     NOT_FOUND_MESSAGE,
     NOT_FOUND_TOKEN,
     REWRITE_PROMPT,
+    SCHEDULE_CHAT_PROMPT,
     SYSTEM_PROMPT,
     build_chat_prompt,
     build_prompt,
     build_rewrite_prompt,
+    build_schedule_chat_prompt,
 )
 from .search import Hit, Retriever
-from .textclean import clean_answer
-from .timetable import Timetable, answer_schedule, load_timetable
+from .textclean import clean_answer, clip_middle, is_affirmation
+from .timetable import Timetable, answer_schedule, is_nuanced, load_timetable, schedule_facts
 
 # Pesan lebih panjang langsung memakai pesan 'tidak ditemukan' baku (hemat kuota). Cukup longgar supaya cerita
 # kendala yang panjang tetap sampai ke LLM dan diarahkan ke kontak yang tepat.
@@ -48,6 +50,11 @@ _TIME_SENSITIVE_RE = re.compile(r"\b(selanjutnya|berikutnya|nanti|tanggal|jam\s+
 _CITATION_RE = re.compile(r"\[(\d+)\]")
 ERROR_MESSAGE = "Maaf, layanan jawaban sedang bermasalah. Coba lagi beberapa saat lagi."
 _NORM_RE = re.compile(r"[^\w\s]", re.UNICODE)
+# Tawaran di akhir jawaban: "Mau aku jelaskan juga batas waktunya?"
+_OFFER_RE = re.compile(
+    r"\b(?:mau|perlu|ingin|butuh)\s+(?:aku|saya)\s+(?:bantu\s+)?"
+    r"(?:jelaskan|jelasin|terangkan|bahas|kasih tahu|kasih tau|ceritakan|rangkum|tunjukkan|sebutkan|berikan|kirimkan)\s+"
+    r"(?:juga\s+)?(?:lebih\s+(?:lanjut|detail)\s+)?(?:tentang\s+|soal\s+|mengenai\s+)?(.+?)\s*\?*\s*$", re.I)
 # Jawaban di cache hanya berlaku untuk versi prompt yang membuatnya: prompt diubah = cache lama tidak dipakai lagi.
 _PROMPT_VERSION = hashlib.sha1(SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:8]
 
@@ -189,6 +196,30 @@ class Pipeline:
             )
             return int(cur.lastrowid)
 
+    def _phrase_schedule(self, question: str, history: list[tuple[str, str]] | None, answer: str, facts: str,
+                         used: list[int]) -> str | None:
+        """Tanggapan natural untuk koreksi atau kebingungan soal jadwal. Gagal: None (pakai jawaban jadwal apa adanya)."""
+        turns = [(q[:HISTORY_MAX_CHARS], clip_middle(a, HISTORY_MAX_CHARS)) for q, a in (history or [])[-2:]]
+        used[0] += 1
+        try:
+            raw = self.llm.generate(SCHEDULE_CHAT_PROMPT, build_schedule_chat_prompt(turns, question, answer, facts))
+        except LLMError:
+            return None
+        text = clean_answer(raw)
+        return text if text and not text.startswith(NOT_FOUND_TOKEN) else None
+
+    @staticmethod
+    def _accepted_offer(question: str, history: list[tuple[str, str]] | None) -> str | None:
+        """Pesan "boleh"/"iya mau" setelah tawaran bot -> pertanyaan tentang hal yang ditawarkan (tanpa LLM)."""
+        if not history or not is_affirmation(question):
+            return None
+        last_q, last_a = history[-1]
+        lines = [ln.strip() for ln in last_a.splitlines() if ln.strip().endswith("?")]
+        m = _OFFER_RE.search(lines[-1]) if lines else None
+        if not m:
+            return None
+        return f"Jelaskan {m.group(1).rstrip(' ?.')} (lanjutan dari pertanyaan: {last_q[:HISTORY_MAX_CHARS]})"
+
     def _standalone(self, question: str, history: list[tuple[str, str]] | None, used: list[int]) -> str:
         """Tulis ulang pesan lanjutan ("kalo hari kamis?") menjadi pertanyaan lengkap memakai riwayat chat.
 
@@ -196,7 +227,10 @@ class Pipeline:
         """
         if not history or len(question.split()) > REWRITE_MAX_WORDS:
             return question
-        turns = [(q[:HISTORY_MAX_CHARS], a[:HISTORY_MAX_CHARS]) for q, a in history[-HISTORY_MAX_TURNS:]]
+        accepted = self._accepted_offer(question, history)
+        if accepted:
+            return accepted[: self.settings.max_question_chars]
+        turns = [(q[:HISTORY_MAX_CHARS], clip_middle(a, HISTORY_MAX_CHARS)) for q, a in history[-HISTORY_MAX_TURNS:]]
         used[0] += 1
         try:
             raw = self.llm.generate(REWRITE_PROMPT, build_rewrite_prompt(turns, question))
@@ -274,6 +308,9 @@ class Pipeline:
             reply = answer_schedule(tt, question, history, now) if tt else None
             if reply:
                 text, with_source = reply
+                if is_nuanced(question):  # koreksi/bingung: fakta dari jadwal, kalimatnya dirangkai LLM
+                    text = self._phrase_schedule(question, history, text, schedule_facts(tt, question, history, now),
+                                                 used) or text
                 return finish("answered", text, [tt.source()] if with_source else [])
 
         # 1. pesan lanjutan dilengkapi dari riwayat chat; log tetap mencatat pesan asli

@@ -235,3 +235,98 @@ def test_ganti_topik_tidak_membawa_hari_dan_jam(tt):
     assert "hari apa" in text  # hari dari pertanyaan kelas tidak dibawa ke pertanyaan ruang
     text, _ = ask(tt, "kelas 003 hari ini", "kalo kelas 001?")
     assert "Hari ini (Kamis)" in text  # topik sama: hari tetap dibawa
+
+
+def test_setuju_atas_tawaran_jadwal_berarti_seminggu(tt):
+    text, _ = ask(tt, "dosen kode IAU siapa?", "boleh")
+    assert "Jadwal mengajar INDRA AULIA" in text and "dalam seminggu" in text
+
+
+def test_lokasi_ruang_dijawab_langsung_tanpa_tanya_hari(tt):
+    text, with_source = ask(tt, "ruang 403 tuh dimana ya?")
+    assert text == "RKB.KJ.403 itu ruang kelas di Kampus B Halimun, Tel-U Jakarta, lantai 4 (ruang 03)."
+    text, _ = ask(tt, "ruang 404 hari senin dipakai siapa aja?", "lokasinya di mana?")
+    assert text.startswith("RKB.KJ.404 itu ruang kelas di Kampus B Halimun")
+    text, _ = ask(tt, "ruang 404 hari senin dipakai siapa aja?", "lokasinya di mana?", "kalo hari kamis?")
+    assert "Pemakaian ruang RKB.KJ.404" in text  # pertanyaan lokasi tidak menempel ke pesan berikutnya
+
+
+def test_kode_kampus():
+    assert describe_room("RLB.KJ.402") == "RLB.KJ.402 (lab, Kampus B Halimun, lantai 4)"
+    assert describe_room("RKA.KJ.201") == "RKA.KJ.201 (ruang kelas, Kampus A Stasiun Bumi, lantai 2)"
+    assert describe_room("RKC.KJ.305") == "RKC.KJ.305 (ruang kelas, Kampus C Minangkabau, lantai 3)"
+
+
+def test_nama_dosen_dengan_tanda_tanya(tt):
+    text, _ = ask(tt, "bu syifa itu mengajar matkul apa aja?", "kalo pak indra?")
+    assert "kode IAU adalah INDRA AULIA" in text and "PEMR. WEB" not in text
+
+
+def test_tadi_aku_kelas_berapa(tt):
+    chat = ["okay, saya mhs kelas 003, hari ini adaa matkul apa aja ya?", "ruang 404 itu dimana?",
+            "bu syifa itu mengajar matkul apa aja?", "kalo pak indra?"]
+    text, with_source = ask(tt, *chat, "tadi aku kelas berapa ya")
+    assert text == "Tadi kamu bilang kelas S1IT-KJ-23-003 (angkatan 2023)." and not with_source
+    text, _ = ask(tt, "kelas 01 hari ini", "tadi saya mahasiswa kelas berapa")
+    assert "belum menyebut angkatannya" in text and "S1IT-KJ-24-01" in text
+    text, _ = ask(tt, "halo", "kelasku apa ya?")
+    assert "belum menyebut kelasmu" in text
+
+
+def test_ruang_kosong_di_jam_mata_kuliah(tt):
+    text, _ = ask(tt, "kelas 003 hari ini ada apa?",
+                  "ruang kelas yang nggak dipake di jam mata kuliah blockchain tuh ruang kelas mana aja?")
+    assert text.startswith("Hari ini (Kamis) jam 06.30-08.30, ruang yang kosong")  # jam BLOCKCHAIN kelas 23-003
+    assert "RKB.KJ.404 (" not in text  # ruang BLOCKCHAIN itu sendiri sedang dipakai
+
+
+@pytest.mark.parametrize("message", ["kalo kelas 25 01", "kelas 25/01 hari kamis", "kalo 25 01?"])
+def test_angkatan_dan_nomor_dipisah_spasi(tt, message):
+    text, _ = ask(tt, "kelas 003 hari senin", message)
+    assert "S1IT-KJ-25-01 (angkatan 2025)" in text
+
+
+def test_jam_tidak_dianggap_kelas(tt):
+    text, _ = ask(tt, "ruang kosong jam 10 30")
+    assert "jam 10.00" in text or "jam 10.30" in text
+
+
+def test_penulisan_003_mengalahkan_angkatan_yang_terbawa(tt):
+    text, _ = ask(tt, "angkatan 25 01 hari kamis?", "kelas 003?")
+    assert "S1IT-KJ-23-003 (angkatan 2023)" in text  # bukan 25-03 walau angkatan 2025 terbawa
+    text, _ = ask(tt, "angkatan 25 01 hari kamis?", "kelas 03?")
+    assert "S1IT-KJ-25-03 (angkatan 2025)" in text  # "03" tetap ikut angkatan dari konteks
+
+
+def test_fakta_untuk_koreksi_menyebut_semua_kelas_bernomor_sama(tt):
+    from app.rag.timetable import is_nuanced, schedule_facts
+
+    assert is_nuanced("bukannya itu kelas 03?") and not is_nuanced("kalo kelas 03?")
+    history = [("angkatan 25 01 hari kamis?", "..."), ("kelas 003?", "...")]
+    facts = schedule_facts(tt, "bukannya itu kelas 03?", history, KAMIS_10)
+    assert "S1IT-KJ-23-003 (angkatan 2023, nomornya ditulis 003)" in facts
+    assert "S1IT-KJ-25-03 (angkatan 2025, nomornya ditulis 03)" in facts
+    assert "Jadwal S1IT-KJ-25-03 hari Kamis: 12.30-14.30 KALKULUS di RKB.KJ.201" in facts
+
+
+def test_koreksi_jadwal_dirangkai_llm_dan_aman_bila_llm_gagal(client, auth, stub_llm):
+    from app import deps
+    from app.rag.llm import LLMError
+
+    r = client.post("/api/documents/manual", headers=auth,
+                    json={"title": "Jadwal Perkuliahan", "markdown": SCHEDULE_MD, "category": "akademik"})
+    assert client.post(f"/api/documents/{r.json()['id']}/index", headers=auth).status_code == 200
+    pipeline = client.app.dependency_overrides[deps.get_pipeline]()
+    history = [("angkatan 25 01 hari kamis?", "..."), ("kelas 003?", "...")]
+
+    stub_llm.reply = "Iya, maksudmu kelas 03 angkatan 2025 ya."
+    res = pipeline.ask("bukannya itu kelas 03?", history=history, now=KAMIS_10)
+    assert res.answer == "Iya, maksudmu kelas 03 angkatan 2025 ya." and stub_llm.calls == 1
+    assert "JAWABAN JADWAL:" in stub_llm.last_prompt and "S1IT-KJ-23-003" in stub_llm.last_prompt
+
+    def boom(system, prompt):
+        raise LLMError("limit")
+
+    stub_llm.generate = boom
+    res = pipeline.ask("bukannya itu kelas 03?", history=history, now=KAMIS_10)
+    assert "S1IT-KJ-25-03" in res.answer  # tetap dapat jawaban jadwal apa adanya

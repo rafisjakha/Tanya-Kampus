@@ -10,8 +10,6 @@ from ..db import db
 from ..ingestion import ocr
 from ..ingestion.service import DEFAULT_CATEGORIES
 from ..insights import summarize
-from ..rag.llm import KEY_VARS, LLM_CHOICES, LLM_LABELS, SwitchableLLM
-from .schemas import LlmChoiceIn
 from ..security import require_admin, warn_if_insecure
 
 router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(require_admin)])
@@ -19,8 +17,7 @@ router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(require_
 
 def _active_model_label(settings: Settings) -> str:
     try:
-        llm = deps._llm()
-        return llm.name if isinstance(llm, SwitchableLLM) else settings.llm_model
+        return getattr(deps._llm(), "name", None) or settings.llm_model
     except Exception:  # noqa: BLE001 - kunci LLM belum diisi: tampilkan nilai dari .env
         return settings.llm_model
 
@@ -42,46 +39,10 @@ def meta(settings: Settings = Depends(get_settings)):
     }
 
 
-def _llm_state(llm: SwitchableLLM) -> dict:
-    active = llm.active()
-    return {
-        "active": active,
-        "source": "panel" if llm.override() else "env",
-        "providers": [
-            {
-                "id": p,
-                "label": LLM_LABELS[p],
-                "model": llm.model(p),
-                "available": llm.has_key(p),
-                "hint": None if llm.has_key(p) else f"{KEY_VARS[p]} belum diisi di .env",
-            }
-            for p in LLM_CHOICES
-        ],
-    }
-
-
-@router.get("/llm")
-def get_llm(llm: SwitchableLLM = Depends(deps.get_llm_switch)):
-    """Penyedia LLM yang sedang dipakai dan pilihan yang tersedia."""
-    return _llm_state(llm)
-
-
-@router.put("/llm")
-def set_llm(body: LlmChoiceIn, llm: SwitchableLLM = Depends(deps.get_llm_switch)):
-    """Ganti penyedia LLM (berlaku langsung untuk panel dan bot, dan tetap setelah restart)."""
-    try:
-        llm.set_active(body.provider.strip().lower())
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-    except RuntimeError as exc:
-        raise HTTPException(409, str(exc))
-    return _llm_state(llm)
-
-
 @router.get("/pulse")
 def pulse():
     """Penanda perubahan data yang murah dihitung. Panel admin memeriksanya tiap beberapa detik dan hanya memuat
-    ulang bagian yang penandanya berubah (log, dokumen, pilihan LLM)."""
+    ulang bagian yang penandanya berubah (log, dokumen)."""
     with db() as conn:
         one = lambda sql: tuple(conn.execute(sql).fetchone())  # noqa: E731
         logs = one("SELECT COALESCE(MAX(id), 0), COUNT(*) FROM query_log")
@@ -93,12 +54,7 @@ def pulse():
             FROM documents
             """
         )
-    try:
-        llm = deps._llm()
-        active = llm.active() if isinstance(llm, SwitchableLLM) else None
-    except Exception:  # noqa: BLE001 - kunci LLM belum diisi
-        active = None
-    return {"logs": [*logs, *feedback], "docs": list(docs), "llm": active}
+    return {"logs": [*logs, *feedback], "docs": list(docs)}
 
 
 @router.get("/stats")

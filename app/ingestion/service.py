@@ -122,12 +122,25 @@ def create_from_file(settings: Settings, *, filename: str, data: bytes, title: s
 
 def create_from_url(*, url: str, title: str | None, category: str,
                     effective_date: str | None, created_by: str) -> int:
-    markdown, page_title = url_to_markdown(url)
+    markdown, page_title, note = url_to_markdown(url)
     return _insert(
         title=(title or page_title or url).strip(), category=category, source_type="url",
         source_name=None, source_url=url, original_path=None, markdown=markdown,
-        effective_date=effective_date or None, created_by=created_by,
+        effective_date=effective_date or None, created_by=created_by, note=note,
     )
+
+
+def discover_site(url: str) -> list[dict]:
+    """Halaman-halaman situs untuk dipilih admin; `exists` = sudah ada dokumen dengan URL sumber itu."""
+    from .crawler import discover, same_page
+
+    pages = discover(url)
+    with db() as conn:
+        known = [r["source_url"] for r in conn.execute(
+            "SELECT source_url FROM documents WHERE source_url IS NOT NULL").fetchall()]
+    for page in pages:
+        page["exists"] = any(same_page(page["url"], k) for k in known)
+    return pages
 
 
 def create_manual(*, title: str, markdown: str, category: str,

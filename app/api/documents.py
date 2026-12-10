@@ -14,6 +14,7 @@ from ..security import require_admin
 from .schemas import (
     DocUpdateIn,
     ManualDocIn,
+    UrlDiscoverIn,
     UrlDocIn,
     normalize_category,
     validate_date,
@@ -75,6 +76,12 @@ def add_url_document(body: UrlDocIn, username: str = Depends(require_admin)):
         effective_date=body.effective_date, created_by=username,
     )
     return service.get_document(doc_id)
+
+
+@router.post("/documents/url/discover")
+def discover_url_pages(body: UrlDiscoverIn):
+    """Hanya menemukan halaman lain di situs yang sama; tidak menyimpan apa pun."""
+    return {"pages": service.discover_site(body.url.strip())}
 
 
 @router.post("/documents/manual", status_code=201)

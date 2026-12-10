@@ -232,6 +232,7 @@ select { appearance: none; padding-right: 36px; cursor: pointer;
 .live[data-state="off"] i { background: var(--danger); opacity: 1; }
 @keyframes livepulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
 .llm-switch { display: flex; align-items: center; gap: 10px; }
+.llm-model { font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
 .llm-label { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
 .seg button {
@@ -421,6 +422,18 @@ tr.detail td { background: var(--surface-2); border-radius: 14px; }
 label.check { flex-direction: row; align-items: flex-start; gap: 10px; font-weight: 400; font-size: 13.5px; }
 label.check input { width: 18px; height: 18px; padding: 0; margin-top: 3px; flex: none; accent-color: var(--accent); }
 .note { background: transparent; color: var(--warn); border: 1px solid currentColor; border-radius: var(--radius-sm); padding: 10px 16px; font-size: 13px; margin: 0; }
+.scan-row { display: flex; margin-top: -6px; }
+.url-pick { display: flex; flex-direction: column; gap: 12px; }
+.pick-group { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 14px 12px; margin: 0; min-width: 0; }
+.pick-group legend { font-weight: 600; font-size: 13px; padding: 0 6px; }
+.pick-actions { display: flex; gap: 14px; margin-bottom: 6px; }
+.link-btn { font: inherit; font-size: 12.5px; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.pick-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; padding-right: 4px; }
+label.check.pick-row { font-size: 13px; }
+.pick-title { font-weight: 600; }
+.pick-path { font-size: 12px; word-break: break-all; }
+.pick-tag { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--warn); }
 .results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; max-height: 220px; overflow-y: auto; }
 .results li { display: flex; gap: 8px; align-items: baseline; }
 .results .name { font-weight: 600; word-break: break-all; }

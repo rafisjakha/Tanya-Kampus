@@ -4,8 +4,9 @@ Kode kelas S1IT-KJ-23-003: S1IT = S1 Teknologi Informasi, KJ = Kampus Jakarta, 2
 di angkatan itu. Penulisan nomornya tidak seragam antar angkatan (2023: 001, 2024 dan 2025: 01, 2026: JS1TI-26-REG-01),
 jadi "kelas 01" bisa berarti beberapa kelas; bila begitu bot menanyakan angkatannya, tidak menebak.
 Kode dosen (mis. IAU) dicari di "Daftar kode dosen" dokumen jadwal, beserta mata kuliah yang diajarnya.
-Kode ruang RKB.KJ.404: R = ruang, K = kelas (L = lab, mis. RLB), B = Kampus B (Halimun), KJ = Kampus Jakarta,
-404 = lantai 4 ruang 04 (digit pertama lantai, sisanya nomor ruang).
+Kode ruang RKB.KJ.404: R = ruang, K = kelas (L = lab, mis. RLB), B = Kampus B, KJ = Kampus Jakarta, 404 = lantai 4
+ruang 04 (digit pertama lantai, sisanya nomor ruang). Tel-U Jakarta punya tiga kampus: A = Stasiun Bumi,
+B = Halimun, C = Minangkabau. Pertanyaan lokasi ("ruang 403 di mana?") dijawab langsung dari kode ruangnya.
 
 Pertanyaan yang kurang lengkap dijawab dengan pertanyaan balik satu per satu (kelas, lalu angkatan, lalu hari).
 Balasan pendek berikutnya ("2023", "kamis", "seminggu", "kalo kelas 001?") digabung dengan pertanyaan sebelumnya
@@ -18,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from .clock import DAYS, day_name
+from .textclean import is_affirmation
 
 ROW_RE = re.compile(
     r"^- (Kuliah|Praktikum) (.+?) \| Hari (\w+) \| Jam (\d{2}\.\d{2})(?: sampai (\d{2}\.\d{2}))?"
@@ -26,8 +28,8 @@ ROW_RE = re.compile(
 )
 # Kode ruang R + jenis + kampus: RKB = ruang kelas Kampus B, RLB = lab Kampus B. Huruf yang tidak dikenal dilewati.
 ROOM_TYPES = {"K": "ruang kelas", "L": "lab"}
-CAMPUSES = {"B": "Kampus B Halimun"}
-HISTORY_TURNS = 6  # sama dengan ChatHistory bot; tulis ulang LLM tetap hanya memakai 3 giliran terakhir
+CAMPUSES = {"A": "Kampus A Stasiun Bumi", "B": "Kampus B Halimun", "C": "Kampus C Minangkabau"}
+HISTORY_TURNS = 10  # sama dengan ChatHistory bot; tulis ulang LLM tetap hanya memakai 3 giliran terakhir
 FRAGMENT_MAX_WORDS = 6
 
 
@@ -105,6 +107,17 @@ def lecturer_code(row: "Row") -> str | None:
     return (m.group(1) or m.group(2)) if m else None
 
 
+def describe_location(room: str) -> str:
+    """RKB.KJ.403 -> "RKB.KJ.403 itu ruang kelas di Kampus B Halimun, lantai 4 (ruang 03)."."""
+    prefix = room.split(".")[0].upper()
+    kind = ROOM_TYPES.get(prefix[1], "ruang") if len(prefix) == 3 and prefix[0] == "R" else "ruang"
+    campus = CAMPUSES.get(prefix[2]) if len(prefix) == 3 and prefix[0] == "R" else None
+    num = room_number(room)
+    where = f" di {campus}, Tel-U Jakarta" if campus else ""
+    floor = f", lantai {num[0]} (ruang {num[1:]})" if len(num) >= 3 else ""
+    return f"{room} itu {kind}{where}{floor}."
+
+
 def _plus_hour(hhmm: str) -> str:
     return f"{int(hhmm[:2]) + 1:02d}{hhmm[2:]}"
 
@@ -176,6 +189,7 @@ class Query:
     floor: int | None = None
     rooms_general: bool = False
     free: bool = False
+    where: bool = False  # menanyakan lokasi ruang ("di mana?", "lokasinya"); hanya berlaku untuk pesan itu
     day: str | None = None
     day_label: str | None = None
     week: bool = False
@@ -217,13 +231,17 @@ _AFTER_ANGKATAN_RE = re.compile(r"\s*[,/-]?\s*(?:kelas|kls)?\s*(?:reg\s*-?\s*)?(
 _YEAR_AND_NUMBER_RE = re.compile(r"^'?(20\d{2}|\d{2})\s*[\s/-]\s*(\d{1,3})[?.!\s]*$")  # balasan "2023 003"
 _YEAR_RE = re.compile(r"(?<![\d/])20(\d{2})(?![\d/])")
 _PARTIAL_CODE_RE = re.compile(r"(?<![\d.:])(\d{2})\s*-\s*(?:reg\s*-\s*)?(\d{1,3})(?![\d.:])")
+# dua angka berurutan: "kelas 25 02", "25/02", "kalo 25 02?" (angkatan lalu nomor kelas)
+_NUMBER_PAIR_RE = re.compile(r"(?<![\d.:])(?<!jam )(?<!pukul )(\d{2})\s*[\s/]\s*(?:reg\s*-?\s*)?(\d{1,3})(?![\d.:])")
 _FULL_CODE_RE = re.compile(r"\b(?:s1it|js1ti)[-\s]*(?:kj[-\s]*)?(\d{2})[-\s]*(?:reg[-\s]*)?(\d{1,3})\b")
 _CLASS_NUM_RE = re.compile(r"\b(?:kelas|kls|kelasnya)\s*(?:ke\s*-?\s*|reg\s*-?\s*|nomor\s*|no\.?\s*)?(\d{1,3})\b")
 _ROOM_CODE_RE = re.compile(r"\b(r[a-z]b)\s*[.\s]?\s*(?:kj\s*[.\s]?\s*)?(\d{3})\b")
-_ROOM_NUM_RE = re.compile(r"\b(?:ruang(?:an)?|room)\s*(?:no\.?\s*|nomor\s*)?(\d{3})\b")
+_ROOM_NUM_RE = re.compile(r"\b(?:ruang(?:an)?|room|lab)\s*(?:no\.?\s*|nomor\s*)?(\d{3})\b")
 _FLOOR_RE = re.compile(r"\blantai\s*(\d)\b")
 _ROOMS_RE = re.compile(r"\bruang(?:an)?\b")
-_FREE_RE = re.compile(r"\b(kosong|nganggur|tidak dipakai|ga dipakai|gak dipakai|nggak dipakai|ngga dipakai)\b")
+_LOCATION_RE = re.compile(r"\b(di ?mana|dmn|lokasi\w*|letak\w*|gedung\w*|kampus\b[\w\s]{0,20}?\b(?:mana|apa)|"
+                          r"lantai berapa|arah\w*|ke sana)\b")
+_FREE_RE = re.compile(r"\b(kosong|nganggur|(?:tidak|tdk|ga|gak|nggak|ngga|enggak|g)\s+(?:dipakai|dipake|dipakei|terpakai))\b")
 _BARE_RE = re.compile(r"^'?(\d{1,4})[?.!\s]*$")
 
 
@@ -249,7 +267,7 @@ def _find_lecturers(text: str, t: str, tt: Timetable) -> tuple[str, ...]:
         if code not in found and re.search(rf"(?<!\w){re.escape(base)}(?!\w)", t):
             found.append(code)
     if not found and hinted:  # satu kata nama yang cukup khas, mis. "bu syifa"
-        words = set(t.split())
+        words = set(re.findall(r"\w+", t))  # tanpa tanda baca: "indra?" -> "indra"
         hits = [code for code, base in named.items()
                 if any(len(w) >= 4 and w not in _NAME_TITLE_WORDS and w in words for w in base.split())]
         if len(hits) == 1:
@@ -270,6 +288,12 @@ def _parse(text: str, tt: Timetable, now: datetime) -> tuple[Query, str | None]:
     if m := (_FULL_CODE_RE.search(t) or _PARTIAL_CODE_RE.search(t)):
         if int(m.group(1)) in tt.angkatans:
             q.angkatan, q.number = int(m.group(1)), m.group(2)
+    if q.number is None:
+        for m in _NUMBER_PAIR_RE.finditer(t):  # hanya bila pasangan itu memang kelas yang ada di jadwal
+            ang, num = int(m.group(1)), int(m.group(2))
+            if any(c.angkatan == ang and c.number == num for c in tt.classes.values()):
+                q.angkatan, q.number = ang, m.group(2)
+                break
     if m := _ROOM_CODE_RE.search(t):
         q.room = (m.group(1).upper(), m.group(2))
     elif m := _ROOM_NUM_RE.search(t):
@@ -321,6 +345,7 @@ def _parse(text: str, tt: Timetable, now: datetime) -> tuple[Query, str | None]:
 
     # ruang kosong / ruangan apa saja, dan nama mata kuliah
     q.free = bool(_FREE_RE.search(t))
+    q.where = bool(_LOCATION_RE.search(t))
     q.rooms_general = bool(_ROOMS_RE.search(t))
     key = _course_key(t)
     for course in tt.courses:
@@ -347,7 +372,7 @@ def _parse(text: str, tt: Timetable, now: datetime) -> tuple[Query, str | None]:
         q.mode = "class"
     if explicit or ((_SCHEDULE_WORD_RE.search(t) or q.course) and slot):
         return q, "query"
-    if len(t.split()) <= FRAGMENT_MAX_WORDS and (slot or q.bare or q.course):
+    if len(t.split()) <= FRAGMENT_MAX_WORDS and (slot or q.bare or q.course or q.where):
         q.mode = q.mode if explicit or q.rooms_general else None
         return q, "fragment"
     return q, None
@@ -357,8 +382,6 @@ def _merge(old: Query, new: Query, tt: Timetable, kind: str) -> Query:
     """Pesan baru melengkapi atau mengganti slot dari pesan sebelumnya."""
     q = replace(old, bare=None)
     if new.mode and new.mode != old.mode:
-        if new.mode != "class":
-            q.number = q.angkatan = None
         if new.mode != "room":
             q.room, q.floor, q.free, q.rooms_general = None, None, False, False
         if new.mode != "lecturer":
@@ -378,6 +401,7 @@ def _merge(old: Query, new: Query, tt: Timetable, kind: str) -> Query:
     if new.room is not None or new.floor is not None:
         q.room, q.floor = new.room, new.floor
     q.free = q.free or new.free
+    q.where = new.where
     q.rooms_general = q.rooms_general or new.rooms_general
     if new.week:
         q.week, q.day, q.day_label, q.time, q.time_end, q.now = True, None, None, None, None, False
@@ -411,6 +435,9 @@ def understand(tt: Timetable, question: str, history: list[tuple[str, str]] | No
     texts = [q for q, _ in (history or [])][-HISTORY_TURNS:] + [question]
     ctx: Query | None = None
     for text in texts:
+        if ctx is not None and ctx.mode in ("class", "lecturer") and not (ctx.day or ctx.week) and is_affirmation(text):
+            ctx.week = True  # "boleh" atas tawaran "mau lihat jadwalnya? ... atau ketik seminggu"
+            continue
         parsed, kind = _parse(text, tt, now)
         if kind == "query":
             ctx = parsed if ctx is None else _merge(ctx, parsed, tt, kind)
@@ -420,6 +447,8 @@ def understand(tt: Timetable, question: str, history: list[tuple[str, str]] | No
             ctx = None
     if ctx is not None and ctx.mode is None:
         ctx.mode = "class"
+    if ctx is not None and ctx.mode == "room" and ctx.free and ctx.course and not (ctx.day or ctx.week):
+        ctx.day, ctx.day_label = day_name(now), f"hari ini ({day_name(now)})"  # "kosong di jam matkul X"
     if ctx is not None and ctx.time and ctx.day is None and not ctx.week:  # jam tanpa hari: hari ini
         ctx.day, ctx.day_label = day_name(now), f"hari ini ({day_name(now)})"
     return ctx
@@ -477,12 +506,13 @@ def _candidates(tt: Timetable, q: Query) -> tuple[list[ClassInfo], list[ClassInf
     """Kelas yang cocok, dan kelas lain bernomor sama bila pilihannya hanya dari penulisan nomor ("003" hanya ada
     di angkatan 2023, "03" di beberapa angkatan)."""
     n = int(q.number)
-    if q.angkatan is not None:
-        found = [c for c in tt.classes.values() if c.angkatan == q.angkatan and c.number == n]
-        if found or not q.angkatan_inherited:
-            return found, []
     same_number = [c for c in tt.classes.values() if c.number == n]
     literal = [c for c in same_number if len(q.number) >= 2 and c.suffix == q.number]
+    if q.angkatan is not None:
+        found = [c for c in tt.classes.values() if c.angkatan == q.angkatan and c.number == n]
+        literal_elsewhere = len(literal) == 1 and literal[0].angkatan != q.angkatan
+        if not q.angkatan_inherited or (found and not literal_elsewhere):
+            return found, []
     if len(literal) == 1:
         return literal, sorted((c for c in same_number if c != literal[0]), key=lambda c: c.angkatan)
     return sorted(same_number, key=lambda c: c.angkatan), []
@@ -565,6 +595,8 @@ def _answer_room(tt: Timetable, q: Query) -> tuple[str, bool]:
         if not rooms:
             return (f"Ruang {num} tidak ada di jadwal semester ini. Ruang yang dipakai kuliah: "
                     f"{', '.join(tt.rooms)}."), False
+        if q.where and not q.time:  # "ruang 403 di mana?": lokasi, tanpa perlu hari
+            return "\n".join(describe_location(r) for r in rooms), False
         if len(rooms) > 1:
             return f"Ada beberapa ruang bernomor {num}: {', '.join(rooms)}. Yang mana maksudmu?", False
         scope = f"ruang {describe_room(rooms[0])}"
@@ -574,6 +606,19 @@ def _answer_room(tt: Timetable, q: Query) -> tuple[str, bool]:
             return f"Tidak ada ruang kuliah di lantai {q.floor} pada jadwal semester ini.", False
         scope = f"ruang di lantai {q.floor}"
 
+    if q.free and not q.time and q.course and q.day:
+        course_rows = [r for r in tt.rows if r.course == q.course and r.day == q.day]
+        if q.number is not None:  # kelas penanya dari percakapan sebelumnya, bila ada
+            found, _ = _candidates(tt, q)
+            if len(found) == 1:
+                course_rows = [r for r in course_rows if r.class_code == found[0].code] or course_rows
+        spans = sorted({(r.start, r.end) for r in course_rows})
+        if not spans:
+            return f"{_cap(q.day_label)} nggak ada kuliah {q.course} di jadwal. Mau cek ruang kosong jam berapa?", False
+        if len(spans) > 1:
+            listed = ", ".join(f"{a}-{b}" for a, b in spans)
+            return f"{q.course} {q.day_label} ada di beberapa jam ({listed}). Mau cek yang jam berapa?", False
+        q = replace(q, time=spans[0][0], time_end=spans[0][1])
     if not (q.day or q.week):
         return ("Mau dicek hari apa? Contoh: \"sekarang\", \"hari ini jam 10.30\", atau \"Senin\"."), False
     if q.free and not q.time:
@@ -679,9 +724,65 @@ def _answer_lecturer(tt: Timetable, q: Query) -> tuple[str, bool]:
     return f"{body}\n\n{ask}", True
 
 
+_RECALL_RE = re.compile(
+    r"(?:\b(?:tadi|barusan|sebelumnya)\b.*\bkelas\b|\bkelas\s*(?:ku|aku|saya)\b|"
+    r"\b(?:aku|saya)\s+(?:tuh\s+|itu\s+)?(?:di\s+)?kelas\b).*\b(?:berapa|apa|mana)\b")
+
+
+def _recall_class(tt: Timetable, question: str, history: list[tuple[str, str]] | None,
+                  now: datetime) -> str | None:
+    """Jawaban untuk "tadi aku kelas berapa?" dari pesan-pesan sebelumnya, atau None bila bukan pertanyaan itu."""
+    t = " ".join(question.casefold().split())
+    if not _RECALL_RE.search(t) or _parse(question, tt, now)[0].number is not None:
+        return None
+    for past, _ in reversed((history or [])[-HISTORY_TURNS:]):
+        parsed, _kind = _parse(past, tt, now)
+        if parsed.number is None:
+            continue
+        found, _others = _candidates(tt, parsed)
+        if len(found) == 1:
+            return f"Tadi kamu bilang kelas {found[0].code} (angkatan 20{found[0].angkatan:02d})."
+        if found:
+            return (f"Tadi kamu menyebut kelas {parsed.number}, tapi belum menyebut angkatannya: "
+                    + ", ".join(c.code for c in found) + ". Kamu angkatan berapa?")
+    return "Kamu belum menyebut kelasmu di percakapan ini. Kamu kelas mana? (mis. angkatan 2023 kelas 003)"
+
+
+_NUANCE_RE = re.compile(
+    r"\b(bukannya|bukan|maksud(?:ku|nya|aku|saya)?|salah|keliru|kok|loh|lho|hah|beda(?:nya)?|yakin|serius|"
+    r"kenapa|gimana sih|aneh|bingung)\b")
+
+
+def is_nuanced(question: str) -> bool:
+    """Pesan yang mengoreksi atau mempertanyakan jawaban ("bukannya itu kelas 03?"). Fakta tetap dari jadwal, tapi
+    tanggapannya perlu dirangkai LLM supaya nyambung dengan maksud pengguna."""
+    return bool(_NUANCE_RE.search(" ".join(question.casefold().split())))
+
+
+def schedule_facts(tt: Timetable, question: str, history: list[tuple[str, str]] | None, now: datetime) -> str:
+    """Fakta pendukung untuk tanggapan bernuansa: semua kelas bernomor sama (beda angkatan, beda penulisan) beserta
+    jadwalnya di hari yang dibicarakan, supaya LLM bisa menjelaskan salah paham tanpa mengarang."""
+    q = understand(tt, question, history, now)
+    if q is None or q.number is None:
+        return ""
+    n = int(q.number)
+    same = sorted((c for c in tt.classes.values() if c.number == n), key=lambda c: c.angkatan)
+    lines = ["Kelas bernomor " + str(n) + ": " + ", ".join(
+        f"{c.code} (angkatan 20{c.angkatan:02d}, nomornya ditulis {c.suffix})" for c in same)]
+    if q.day and not q.week:
+        for c in same:
+            rows = _by_time(r for r in tt.rows if r.class_code == c.code and r.day == q.day)
+            sched = "; ".join(f"{r.start}-{r.end} {r.course} di {r.room}" for r in rows) or "tidak ada kuliah"
+            lines.append(f"Jadwal {c.code} {q.day_label}: {sched}")
+    return "\n".join(lines)
+
+
 def answer_schedule(tt: Timetable, question: str, history: list[tuple[str, str]] | None,
                     now: datetime) -> tuple[str, bool] | None:
     """(jawaban, sertakan dokumen jadwal sebagai sumber), atau None bila bukan pertanyaan jadwal."""
+    recalled = _recall_class(tt, question, history, now)
+    if recalled:
+        return recalled, False
     q = understand(tt, question, history, now)
     if q is None:
         return None

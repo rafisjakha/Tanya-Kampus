@@ -121,7 +121,6 @@
     if (!prev) return;
     const changed = (k) => JSON.stringify(prev[k]) !== JSON.stringify(now[k]);
     const tab = currentTab();
-    if (changed('llm')) loadLlm();
     if (changed('logs') && tab === 'logs') refreshLogs();
     if (changed('logs') && tab === 'insights') refreshInsights();
     if ((changed('docs') || changed('logs')) && tab === 'docs') refreshDocs(); // ringkasan di Ikhtisar ikut bergerak
@@ -188,36 +187,20 @@
     $('#avatar').textContent = (username || 'A').trim().charAt(0) || 'A';
     meta = await api('/meta');
     renderMeta();
-    loadLlm();
+    renderLlm();
     selectTab(tabFromHash()); // kembali ke halaman yang terakhir dibuka (tab ada di URL)
     startPulse();
   }
 
-  // ---------- pilihan model LLM (Groq / Gemini) ----------
-  function renderLlm(state) {
-    const wrap = $('#llm-switch');
-    const box = $('#llm-options');
-    wrap.hidden = false;
-    box.replaceChildren(...state.providers.map((p) => h('button', {
-      type: 'button', role: 'radio', 'aria-checked': String(p.id === state.active), disabled: !p.available,
-      title: p.available ? `${p.label}: ${p.model}` : `${p.label}: ${p.hint}`,
-      onclick: () => chooseLlm(p),
-    }, p.label)));
-  }
-
-  async function loadLlm() {
-    try { renderLlm(await api('/llm')); } catch { $('#llm-switch').hidden = true; /* mode tes atau kunci belum diisi */ }
-  }
-
-  async function chooseLlm(p) {
-    const box = $('#llm-options');
-    if ($('[aria-checked=true]', box)?.textContent === p.label) return;
-    box.classList.add('busy');
-    try {
-      renderLlm(await api('/llm', { method: 'PUT', json: { provider: p.id } }));
-      toast(`Model diganti ke ${p.label} (${p.model}).`);
-    } catch (ex) { toast(ex.message, true); }
-    finally { box.classList.remove('busy'); }
+  // ---------- model LLM (Groq), hanya ditampilkan ----------
+  function renderLlm() {
+    if (!meta || !meta.llm) { $('#llm-switch').hidden = true; return; }
+    const i = meta.llm.indexOf(':');
+    const provider = i < 0 ? meta.llm : meta.llm.slice(0, i);
+    const model = i < 0 ? '' : meta.llm.slice(i + 1);
+    $('#llm-model').textContent = provider === 'groq' ? 'Groq' : provider;
+    $('#llm-model').title = model;
+    $('#llm-switch').hidden = false;
   }
 
   function renderMeta() {
@@ -459,9 +442,22 @@
       src.replaceChildren(h('label', {}, 'File (boleh pilih beberapa)', input,
         h('span', { class: 'hint' }, 'PDF, DOCX, PPTX, XLSX, HTML, CSV, MD, TXT, atau gambar. ' + ocrHint)));
     } else if (mode === 'url') {
-      src.replaceChildren(h('label', {}, 'URL halaman',
-        h('input', { type: 'url', name: 'url', required: true, placeholder: 'https://...' }),
-        h('span', { class: 'hint' }, 'Hanya halaman publik. Halaman yang dirender JavaScript belum didukung.')));
+      const urlInput = h('input', { type: 'url', name: 'url', required: true, placeholder: 'https://...' });
+      const scanBtn = h('button', { type: 'button', class: 'btn small' }, SCAN_LABEL);
+      const pick = h('div', { id: 'url-pick', class: 'url-pick', hidden: true });
+      pick.addEventListener('change', syncUrlPick);
+      scanBtn.addEventListener('click', () => scanSite(urlInput, scanBtn, pick));
+      urlInput.addEventListener('input', () => {
+        if (pick.hidden) return;
+        pick.hidden = true;
+        pick.replaceChildren();
+        syncUrlPick();
+      });
+      src.replaceChildren(
+        h('label', {}, 'URL halaman', urlInput,
+          h('span', { class: 'hint' }, 'Hanya halaman publik. Mau ambil seluruh situs? Klik "' + SCAN_LABEL + '", lalu pilih halamannya: tiap halaman jadi satu dokumen. Halaman yang isinya gambar dibaca dengan OCR.')),
+        h('div', { class: 'scan-row' }, scanBtn),
+        pick);
     } else {
       src.replaceChildren(
         h('label', {}, 'Isi (markdown)', h('textarea', { name: 'markdown', rows: 10, required: true, class: 'mono', spellcheck: 'false', placeholder: '# Judul\n\n## Bagian\n\nIsi...' })),
@@ -469,6 +465,76 @@
     }
     form.title.required = mode === 'manual';
     $('#dlg-add').showModal();
+  }
+
+  // ---------- ambil seluruh situs ----------
+  const SCAN_LABEL = 'Cari semua halaman di situs ini';
+  const KIND_LABEL = { page: 'Halaman', post: 'Artikel & berita' };
+
+  async function scanSite(input, btn, pick) {
+    if (!input.value.trim() || !input.checkValidity()) { input.reportValidity(); return; }
+    showError('#add-error', '');
+    btn.disabled = true;
+    btn.textContent = 'Mencari halaman...';
+    try {
+      const { pages } = await api('/documents/url/discover', { method: 'POST', json: { url: input.value.trim() } });
+      renderPick(pick, pages);
+    } catch (ex) {
+      showError('#add-error', ex.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = SCAN_LABEL;
+    }
+  }
+
+  function renderPick(pick, pages) {
+    const groups = ['page', 'post'].map((kind) => {
+      const list = pages.filter((p) => p.kind === kind);
+      if (!list.length) return null;
+      const boxes = [];
+      const rows = list.map((p) => {
+        const path = new URL(p.url).pathname;
+        // berita tidak dicentang otomatis (banyak & cepat basi); halaman yang sudah ada juga tidak
+        const box = h('input', { type: 'checkbox', 'data-url': p.url, 'data-title': p.title || '',
+          checked: kind === 'page' && !p.exists });
+        boxes.push(box);
+        return h('label', { class: 'check pick-row' }, box,
+          h('span', {}, h('span', { class: 'pick-title' }, p.title || path), ' ',
+            h('span', { class: 'muted pick-path' }, path),
+            p.exists ? h('span', { class: 'pick-tag' }, 'sudah ada') : null));
+      });
+      const setAll = (on) => () => { boxes.forEach((b) => { b.checked = on; }); syncUrlPick(); };
+      return h('fieldset', { class: 'pick-group' },
+        h('legend', {}, `${KIND_LABEL[kind]} (${list.length})`),
+        h('div', { class: 'pick-actions' },
+          h('button', { type: 'button', class: 'link-btn', onclick: setAll(true) }, 'centang semua'),
+          h('button', { type: 'button', class: 'link-btn', onclick: setAll(false) }, 'kosongkan')),
+        h('div', { class: 'pick-list' }, rows));
+    }).filter(Boolean);
+    pick.replaceChildren(h('p', { class: 'hint', id: 'pick-count' }), ...groups);
+    pick.hidden = false;
+    syncUrlPick();
+  }
+
+  function pickedPages() {
+    const pick = $('#url-pick');
+    if (!pick || pick.hidden) return null;
+    return $$('input[type=checkbox]:checked', pick).map((b) => ({ url: b.dataset.url, title: b.dataset.title }));
+  }
+
+  function syncUrlPick() {
+    const form = $('#add-form');
+    const picked = pickedPages();
+    const many = !!picked && picked.length > 1;
+    form.title.disabled = many;
+    form.title.placeholder = many ? 'Judul diambil dari tiap halaman' : '';
+    if (many) form.title.value = '';
+    $('#add-submit').textContent = picked && picked.length ? `Ambil ${picked.length} halaman` : 'Buat';
+    const count = $('#pick-count');
+    if (count) {
+      const total = $$('#url-pick input[type=checkbox]').length;
+      count.textContent = `${picked ? picked.length : 0} dari ${total} halaman dipilih. Proses berjalan satu per satu; halaman yang isinya sama dengan dokumen lain akan dilewati.`;
+    }
   }
 
   function resultRow(name) {
@@ -490,7 +556,13 @@
     // satu item = satu dokumen yang akan dibuat
     let items;
     if (addMode === 'file') items = [...f.file.files].map((file) => ({ label: file.name, file }));
-    else items = [{ label: addMode === 'url' ? f.url.value.trim() : (titleInput || 'Teks manual') }];
+    else if (addMode === 'url') {
+      const picked = pickedPages();
+      if (picked && !picked.length) { showError('#add-error', 'Pilih minimal satu halaman.'); return; }
+      items = picked
+        ? picked.map((p) => ({ label: p.title || p.url, url: p.url, title: p.title || null }))
+        : [{ label: f.url.value.trim(), url: f.url.value.trim(), title: null }];
+    } else items = [{ label: titleInput || 'Teks manual' }];
     const multi = items.length > 1;
     $('#add-results').replaceChildren();
     $('#add-results').hidden = !multi;
@@ -505,7 +577,10 @@
         fd.append('downloadable', f.downloadable.checked ? 'true' : 'false');
         return api('/documents/upload', { method: 'POST', form: fd });
       }
-      if (addMode === 'url') return api('/documents/url', { method: 'POST', json: { ...common, title: titleInput, url: f.url.value.trim() } });
+      if (addMode === 'url') {
+        const title = multi ? item.title : (titleInput || item.title);
+        return api('/documents/url', { method: 'POST', json: { ...common, title, url: item.url } });
+      }
       return api('/documents/manual', { method: 'POST', json: { ...common, title: titleInput, markdown: f.markdown.value, source_url: f.source_url.value || null } });
     }
 
@@ -542,6 +617,7 @@
     } finally {
       btn.disabled = false;
       btn.textContent = 'Buat';
+      if (addMode === 'url') syncUrlPick();
     }
   });
 

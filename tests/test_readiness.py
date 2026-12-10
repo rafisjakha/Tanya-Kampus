@@ -167,13 +167,13 @@ def test_doctor_berjalan_dan_menandai_masalah(env, monkeypatch):
     from scripts import doctor
 
     monkeypatch.setenv("SECRET_KEY", "change-me-in-env")
-    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("GROQ_API_KEY", "")
     from app.config import get_settings
 
     get_settings.cache_clear()
     init_db()
     checks = {c.name: c for c in doctor.run_checks(get_settings())}
     assert checks["SECRET_KEY"].level == "fail"
-    assert checks["GEMINI_API_KEY"].level == "fail"
+    assert checks["GROQ_API_KEY"].level == "fail"
     assert checks["Folder data"].level == "ok" and checks["SQLite FTS5"].level == "ok"
     assert checks["Knowledge"].level == "warn"  # belum ada dokumen terindeks

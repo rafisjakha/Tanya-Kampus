@@ -42,3 +42,24 @@ def test_sitasi_karangan_model_dibersihkan():
     raw = "Unggah bukti lewat sistem [3]c.i. Hubungi LAAK (loket lantai dasar) [Direktori Kontak]."
     assert clean_answer(raw) == "Unggah bukti lewat sistem [3]. Hubungi LAAK (loket lantai dasar)."
     assert clean_answer("Lihat pasal 3[2] dan [1].") == "Lihat pasal 3[2] dan [1]."
+
+
+def test_potong_tengah_menyimpan_tawaran_di_akhir():
+    from app.rag.textclean import clip_middle
+
+    text = "isi " * 300 + "Mau aku jelaskan batas waktunya?"
+    clipped = clip_middle(text, 600)
+    assert len(clipped) <= 600 and clipped.endswith("Mau aku jelaskan batas waktunya?")
+    assert clip_middle("pendek", 600) == "pendek"
+
+
+def test_balasan_setuju():
+    from app.rag.textclean import is_affirmation
+
+    assert is_affirmation("boleh dong tolong") and is_affirmation("Iya mau!") and is_affirmation("gas")
+    assert not is_affirmation("makasih ya") and not is_affirmation("jelasin caranya") and not is_affirmation("")
+
+
+def test_sitasi_berupa_nama_dibuang():
+    assert clean_answer("Lewat iGracias [ PIC TAK ]. Validasi oleh LAAK [1].") == "Lewat iGracias. Validasi oleh LAAK [1]."
+    assert clean_answer("Lihat [panduan](https://contoh.id).") == "Lihat [panduan](https://contoh.id)."

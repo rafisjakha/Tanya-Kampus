@@ -1,13 +1,13 @@
 # Tanya Kampus
 
-Chatbot Telegram berbasis RAG + LLM untuk mahasiswa Prodi S1 Teknologi Informasi Telkom University Jakarta, berfokus pada magang, Kerja Praktik, MBKM, Innovillage, konversi TAK, template dokumen, dan tugas akhir. Scope dan kebutuhan data dijelaskan di [docs/scope-dan-kebutuhan-data-prodi.md](docs/scope-dan-kebutuhan-data-prodi.md). Mahasiswa bertanya, sistem mencari bagian dokumen resmi yang relevan, LLM (Groq atau Gemini) menyusun jawaban dari bagian itu, dan jawaban selalu disertai sumbernya. Admin mengelola knowledge lewat panel web.
+Chatbot Telegram berbasis RAG + LLM untuk mahasiswa Prodi S1 Teknologi Informasi Telkom University Jakarta, berfokus pada magang, Kerja Praktik, MBKM, Innovillage, konversi TAK, template dokumen, dan tugas akhir. Scope dan kebutuhan data dijelaskan di [docs/scope-dan-kebutuhan-data-prodi.md](docs/scope-dan-kebutuhan-data-prodi.md). Mahasiswa bertanya, sistem mencari bagian dokumen resmi yang relevan, LLM (Groq) menyusun jawaban dari bagian itu, dan jawaban selalu disertai sumbernya. Admin mengelola knowledge lewat panel web.
 
 Proyek Teknologi Informasi 23-003. Versi ini (V1) berfokus pada sistem inti yang bisa didemokan. Deployment sengaja ditunda.
 
 ## Fitur V1
 
 - **Tanya jawab di Telegram**: `/start`, `/tanya <pertanyaan>`, atau ketik langsung di chat pribadi. Jawaban disertai sumber (judul dokumen, bagian, tanggal berlaku) dan tombol feedback.
-- **Panel admin web** (`/admin/`): upload banyak file sekaligus (PDF/DOCX/PPTX/XLSX/HTML/CSV/MD/TXT dan gambar), tambah dari URL, atau tulis manual. Hasil konversi ke markdown bisa **ditinjau dan diedit** sebelum di-index, atau pilih "Langsung index". Ada pencarian dan filter dokumen, lihat chunk, index ulang, hapus, tes tanya dengan skor per chunk, dan log pertanyaan.
+- **Panel admin web** (`/admin/`): upload banyak file sekaligus (PDF/DOCX/PPTX/XLSX/HTML/CSV/MD/TXT dan gambar), tambah dari URL (termasuk **ambil seluruh situs**: cari semua halaman lalu pilih mana yang diambil), atau tulis manual. Hasil konversi ke markdown bisa **ditinjau dan diedit** sebelum di-index, atau pilih "Langsung index". Ada pencarian dan filter dokumen, lihat chunk, index ulang, hapus, tes tanya dengan skor per chunk, dan log pertanyaan.
 - **OCR**: PDF hasil scan, PDF campuran (sebagian halaman scan), dan gambar (PNG/JPG/TIFF/BMP) dibaca dengan Tesseract. Hasil OCR diberi catatan di panel admin supaya angka, tanggal, dan tabel diperiksa sebelum di-index.
 - **Deteksi duplikat**: file dengan isi yang sama dengan dokumen yang sudah ada ditolak (atau dilewati pada upload massal).
 - **File asli untuk mahasiswa** (opsional per dokumen): bila admin mencentang "Izinkan bot mengirim file asli", jawaban yang bersumber dari dokumen itu menampilkan tombol unduh (mis. template, formulir).
@@ -15,7 +15,7 @@ Proyek Teknologi Informasi 23-003. Versi ini (V1) berfokus pada sistem inti yang
 - **Admin lewat Telegram** (opsional): admin yang terdaftar mengirim file ke bot, hasilnya menjadi draft untuk ditinjau di panel.
 - **Guardrail**: ambang skor retrieval, instruksi "hanya dari konteks" ke LLM, dan jawaban "tidak ditemukan" yang jelas. Pertanyaan yang tidak terjawab tercatat di log, jadi admin tahu knowledge apa yang kurang.
 - **Hybrid search**: embedding semantik + keyword (SQLite FTS5) + cakupan kata, dengan filter kategori.
-- **Gratis dan open source** kecuali panggilan LLM (free tier Groq atau Gemini).
+- **Gratis dan open source** kecuali panggilan LLM (free tier Groq).
 
 ## Arsitektur
 
@@ -32,7 +32,7 @@ flowchart LR
       E --> DB[(SQLite satu file<br/>dokumen, chunk, vektor, FTS5, log)]
       Q[/api/ask/] --> S[Hybrid search + ambang skor]
       DB --> S
-      S --> G[LLM API<br/>Groq / Gemini]
+      S --> G[LLM API<br/>Groq]
       G --> Q
     end
     U[Mahasiswa di Telegram] -->|pertanyaan| B[Bot polling]
@@ -98,7 +98,7 @@ pip install -r requirements.txt
 cp .env.example .env
 python -c "import secrets; print(secrets.token_hex(32))"   # tempel hasilnya ke SECRET_KEY
 # Isi juga: ADMIN_PASSWORD, BOT_API_KEY, dan salah satu kunci LLM:
-#   GROQ_API_KEY (https://console.groq.com/keys) atau GEMINI_API_KEY (https://aistudio.google.com/apikey)
+#   GROQ_API_KEY (https://console.groq.com/keys)
 
 # 3. Cek kesiapan (menunjukkan persis apa yang masih kurang)
 python -m scripts.doctor
@@ -153,7 +153,7 @@ EMBEDDING_BACKEND=hashing LLM_PROVIDER=extractive uvicorn app.main:app --reload
 
 ## Cara kerja
 
-**Ingestion.** File atau URL dikonversi ke markdown (`markitdown` untuk dokumen, `trafilatura` untuk halaman web), dirapikan, lalu disimpan sebagai draft. Admin meninjau dan mengedit markdown, lalu menekan Index.
+**Ingestion.** File atau URL dikonversi ke markdown (`markitdown` untuk dokumen, `trafilatura` untuk halaman web), dirapikan, lalu disimpan sebagai draft. Untuk satu situs utuh, tombol "Cari semua halaman di situs ini" mengumpulkan tautan di halaman awal plus daftar halaman/berita dari REST API WordPress (bila ada), menghormati `robots.txt`, dan tiap halaman yang dipilih menjadi satu dokumen. Email yang disamarkan Cloudflare dikembalikan ke alamat aslinya; halaman yang isinya hanya gambar dibaca dengan OCR dan diberi catatan untuk ditinjau. Admin meninjau dan mengedit markdown, lalu menekan Index.
 
 **OCR** (`app/ingestion/ocr.py`). PDF dicek per halaman: bila tidak ada teks sama sekali atau minimal separuh halaman nyaris kosong, seluruh halaman di-OCR. Bila hanya sebagian halaman yang kosong, teks asli dipertahankan dan halaman kosong di-OCR lalu ditambahkan sebagai "Halaman N (hasil OCR)". Gambar langsung di-OCR. Batas halaman (`OCR_MAX_PAGES`) dan resolusi (`OCR_DPI`) bisa diatur. Rata-rata keyakinan di bawah 60% memunculkan peringatan di catatan konversi. Bila Tesseract belum terpasang, PDF bertext tetap bisa diproses, sedangkan PDF scan dan gambar ditolak dengan petunjuk pemasangan. Bahasa `ind` yang belum terpasang otomatis turun ke `eng` dengan catatan.
 
@@ -191,11 +191,9 @@ Semua lewat `.env` (lihat `.env.example`). Yang paling relevan:
 |---|---|---|
 | `SECRET_KEY` | (wajib) | Penanda token login. 32 karakter acak atau lebih. |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | | Admin pertama, dibuat otomatis bila belum ada admin. |
-| `LLM_PROVIDER` | otomatis | `groq`, `gemini`, atau `extractive`. Bila kosong: `groq` saat `GROQ_API_KEY` terisi, selain itu `gemini`. |
+| `LLM_PROVIDER` | `groq` | `groq`, atau `extractive` untuk tes tanpa LLM. |
 | `GROQ_API_KEY` | | Dari [console.groq.com/keys](https://console.groq.com/keys). |
 | `GROQ_MODEL` | `llama-3.3-70b-versatile` | Alternatif: `llama-3.1-8b-instant` (lebih cepat, kuota lebih longgar), `openai/gpt-oss-120b`. Daftar: [console.groq.com/docs/models](https://console.groq.com/docs/models). |
-| `GEMINI_API_KEY` | | Dari Google AI Studio. |
-| `GEMINI_MODEL` | `gemini-3.6-flash` | Cek nama model terbaru di AI Studio bila muncul error model tidak ditemukan. |
 | `EMBEDDING_MODEL` | `intfloat/multilingual-e5-small` | Alternatif lebih akurat tapi berat: `BAAI/bge-m3`. Setelah ganti, klik **Re-index semua**. |
 | `EMBEDDING_BACKEND` | `sentence-transformers` | `hashing` hanya untuk tes. |
 | `TOP_K`, `SEMANTIC_WEIGHT`, `SCORE_THRESHOLD` | `5`, `0.6`, `0.5` | Parameter retrieval. |
@@ -213,7 +211,7 @@ Semua lewat `.env` (lihat `.env.example`). Yang paling relevan:
 | `MAX_UPLOAD_MB` | `25` | Batas ukuran upload. |
 | `DATA_DIR` | `./data` | Lokasi database dan file asli. |
 
-Model LLM bisa diganti kapan saja lewat toggle **Model LLM** (Groq / Gemini) di pojok kanan atas panel admin. Pilihannya berlaku langsung untuk panel dan bot, dan tersimpan di database. Provider yang kuncinya belum diisi di `.env` tidak bisa dipilih; `LLM_PROVIDER` hanya menentukan pilihan awal.
+Bot memakai Groq. Model yang dipakai tampil di pojok kanan atas panel admin; ganti lewat `GROQ_MODEL` di `.env` lalu restart. Saat Groq membatasi token per menit, bot menunggu jeda yang diminta Groq (sampai 45 detik) sebelum mencoba lagi.
 
 
 ## API ringkas
@@ -223,7 +221,7 @@ Dokumentasi interaktif ada di `/docs`.
 | Endpoint | Akses | Fungsi |
 |---|---|---|
 | `POST /api/auth/login` | publik | Dapat token admin |
-| `GET/POST/PUT/DELETE /api/documents...` | admin | Kelola dokumen (upload, url, manual, edit, replace, index, chunks, original). Isi duplikat dijawab `409` dengan `existing_id`. |
+| `GET/POST/PUT/DELETE /api/documents...` | admin | Kelola dokumen (upload, url, url/discover, manual, edit, replace, index, chunks, original). Isi duplikat dijawab `409` dengan `existing_id`. |
 | `POST /api/reindex` | admin | Index ulang semua dokumen |
 | `POST /api/admin/ask` | admin | Tes tanya dengan detail skor |
 | `GET /api/logs`, `/api/stats`, `/api/meta` | admin | Log, statistik, info konfigurasi |
@@ -269,7 +267,7 @@ Sudah diuji otomatis dan manual (di lingkungan pengembangan tanpa akses internet
 **Belum diuji dengan sistem asli**, jadi cek pertama kali Anda menjalankannya:
 
 - Model embedding asli (`multilingual-e5-small`): kualitas retrieval dan nilai ambang skor belum dikalibrasi. Jalankan `python -m eval.run_eval`.
-- Panggilan LLM sungguhan (Groq dan Gemini), termasuk nama model dan perilaku retry saat kena limit. Klien Groq diuji dengan respons HTTP tiruan.
+- Panggilan LLM sungguhan (Groq), termasuk nama model dan perilaku retry saat kena limit. Klien Groq diuji dengan respons HTTP tiruan.
 - Koneksi ke server Telegram sungguhan (hanya logika handler yang diuji).
 - Konversi dari URL sungguhan dengan `trafilatura`.
 - Paket bahasa Tesseract `ind` (di lingkungan pengembangan hanya sempat diuji dengan data bahasa Indonesia yang diunduh manual). Kualitas OCR dokumen kampus asli bergantung pada kualitas scan.
@@ -299,8 +297,8 @@ Catatan deployment saat tiba waktunya: RAM adalah kendala utama (model embedding
 
 | Gejala | Penyebab dan solusi |
 |---|---|
-| `503 GROQ_API_KEY belum diset` / `503 GEMINI_API_KEY belum diset` saat tanya | Isi kunci penyedia yang dipakai di `.env`, restart API. Atau `LLM_PROVIDER=extractive` untuk tes. |
-| Error model tidak ditemukan | Ganti `GROQ_MODEL` (lihat console.groq.com/docs/models) atau `GEMINI_MODEL` (lihat Google AI Studio). |
+| `503 GROQ_API_KEY belum diset` saat tanya | Isi kunci penyedia yang dipakai di `.env`, restart API. Atau `LLM_PROVIDER=extractive` untuk tes. |
+| Error model tidak ditemukan | Ganti `GROQ_MODEL` (lihat console.groq.com/docs/models). |
 | Jawaban sering "layanan sedang bermasalah" di Groq | Kena batas kuota per menit/hari. Pakai `GROQ_MODEL=llama-3.1-8b-instant` yang kuotanya lebih longgar, atau naikkan `BOT_COOLDOWN_SECONDS`. |
 | Semua pertanyaan dijawab "tidak ditemukan" | Dokumen belum di-index (status Draft), atau `SCORE_THRESHOLD` terlalu tinggi. Lihat skor di tab Tes Tanya, lalu kalibrasi. |
 | Pertanyaan di luar topik tetap dijawab | `SCORE_THRESHOLD` terlalu rendah. Kalibrasi dengan `eval.run_eval`. |

@@ -32,6 +32,10 @@ class ChangePasswordIn(BaseModel):
     new_password: str = Field(min_length=8, max_length=72)
 
 
+class UrlDiscoverIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+
+
 class UrlDocIn(BaseModel):
     url: str = Field(min_length=8, max_length=2000)
     title: str | None = Field(default=None, max_length=300)
@@ -69,10 +73,6 @@ class DocUpdateIn(BaseModel):
     @classmethod
     def _date(cls, v):
         return validate_date(v) if v is not None else None
-
-
-class LlmChoiceIn(BaseModel):
-    provider: str = Field(min_length=1, max_length=20)
 
 
 class HistoryTurn(BaseModel):

@@ -383,3 +383,30 @@ def test_panel_admin_memakai_versi_aset(client):
     assert re.search(r'src="app\.js\?v=[0-9a-f]{10}"', r.text)
     assert re.search(r'href="style\.css\?v=[0-9a-f]{10}"', r.text)
     assert client.get("/admin/app.js?v=abc").status_code == 200
+
+
+def test_balasan_setuju_atas_tawaran_menjadi_pertanyaan_tanpa_llm_tulis_ulang(client, indexed_doc, stub_llm):
+    from app import deps
+
+    pipeline = client.app.dependency_overrides[deps.get_pipeline]()
+    long_answer = "Cuti diajukan lewat portal. " * 40 + "\n\nMau aku jelaskan juga batas pengajuannya?"
+    res = pipeline.ask("boleh dong tolong", history=[("gimana cara cuti akademik?", long_answer)])
+    assert res.standalone_question.startswith("Jelaskan batas pengajuannya")
+    assert stub_llm.calls == 1  # hanya jawaban; tanpa panggilan LLM untuk tulis ulang
+    assert "PERTANYAAN: Jelaskan batas pengajuannya" in stub_llm.last_prompt
+
+
+def test_discover_url_internal_ditolak_dan_tandai_yang_sudah_ada(client, auth, monkeypatch):
+    r = client.post("/api/documents/url/discover", headers=auth, json={"url": "http://127.0.0.1:8000/"})
+    assert r.status_code == 422 and "internal" in r.json()["detail"]
+
+    from app.ingestion import crawler
+    client.post("/api/documents/manual", headers=auth, json={
+        "title": "Kurikulum", "markdown": "# Kurikulum\n\nIsi kurikulum.", "source_url": "https://prodi.example.ac.id/kurikulum"})
+    monkeypatch.setattr(crawler, "discover", lambda url: [
+        {"url": "https://prodi.example.ac.id/kurikulum/", "title": "Kurikulum", "kind": "page"},
+        {"url": "https://prodi.example.ac.id/dosen/", "title": "Dosen", "kind": "page"}])
+    r = client.post("/api/documents/url/discover", headers=auth, json={"url": "https://prodi.example.ac.id/"})
+    assert r.status_code == 200
+    assert [p["exists"] for p in r.json()["pages"]] == [True, False]
+    assert client.post("/api/documents/url/discover", json={"url": "https://prodi.example.ac.id/"}).status_code == 401
