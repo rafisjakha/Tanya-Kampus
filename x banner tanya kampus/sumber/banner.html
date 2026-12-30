@@ -17,7 +17,7 @@ body{position:relative;overflow:hidden;background:#fff;font-family:P;color:var(-
 .v{position:absolute;width:4px;border-radius:2px;background:var(--m)}
 .c{position:absolute;text-align:center}.c b{display:block;font-weight:700}.c span{display:block;color:var(--t)}
 </style>
-<body><script src="data.js"></script><script>
+<body><script src="qrcode.js"></script><script src="data.js"></script><script>
 const N='#033476',B='#0278ec',S='#9fd0ff',M='#cfe3fc',L='#e6f1fe',W='#fff';
 const BP='M90 0H250a90 90 0 0 1 90 90v40a90 90 0 0 1-90 90H120L40 270l14-62A90 90 0 0 1 0 130V90A90 90 0 0 1 90 0Z';
 const sv=(w,h,x,vb,o='')=>`<svg width="${w}" height="${h}" viewBox="${vb||`0 0 ${w} ${h}`}" fill="none" stroke-linecap="round" stroke-linejoin="round" ${o}>${x}</svg>`;
@@ -114,5 +114,15 @@ H+=sec(MT,Y,1520,282,'Tim Pengembang','team')
 // kaki
 H+=abs(0,3810,1600,150,`<div style="text-align:center;color:#fff;font-weight:600;font-size:47px;line-height:66px">Prodi S1 Teknologi Informasi (Kampus Jakarta)<br>Telkom University</div>`)+[300,1080].map(x=>`<div class="a" style="left:${x}px;top:3908px;width:220px;height:5px;border-radius:3px;background:${S}"></div>`).join('');
 document.body.insertAdjacentHTML('beforeend',H);
-const qi=new Image();qi.onload=()=>{document.getElementById('qr').innerHTML='<img src="aset/qr.png" style="width:300px;height:300px">'};qi.src='aset/qr.png';
+// QR bersudut bulat dari tautan VIDEO di data.js. Koreksi error Q supaya ikon tengah aman.
+const qrSvg=(url,px)=>{const q=qrcode(0,'Q');q.addData(url);q.make();const n=q.getModuleCount(),u=10,Z=n*u,c=n/2,bw=Math.round(n*.17/2)*2+n%2,bh=Math.round(n*.13/2)*2+n%2;
+const hole=(r,k)=>Math.abs(r+.5-c)<bh/2&&Math.abs(k+.5-c)<bw/2,fin=(r,k)=>(r<7&&k<7)||(r<7&&k>=n-7)||(r>=n-7&&k<7);
+const on=(r,k)=>r>=0&&k>=0&&r<n&&k<n&&!fin(r,k)&&!hole(r,k)&&q.isDark(r,k);let d='';
+for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(on(r,k)){const T=on(r-1,k),B_=on(r+1,k),l=on(r,k-1),g=on(r,k+1),R=u/2,x=k*u,y=r*u,a=T||l?0:R,b=T||g?0:R,e=B_||g?0:R,f=B_||l?0:R;
+d+=`M${x+a} ${y}H${x+u-b}a${b} ${b} 0 0 1 ${b} ${b}V${y+u-e}a${e} ${e} 0 0 1 ${-e} ${e}H${x+f}a${f} ${f} 0 0 1 ${-f} ${-f}V${y+a}a${a} ${a} 0 0 1 ${a} ${-a}Z`}
+const eye=(x,y)=>`<rect x="${x+u/2}" y="${y+u/2}" width="${6*u}" height="${6*u}" rx="${u*1.75}" stroke="${N}" stroke-width="${u}"/><rect x="${x+2*u}" y="${y+2*u}" width="${3*u}" height="${3*u}" rx="${u*.9}" fill="${B}"/>`;
+const w=(bw-1)*u,h=(bh-1)*u,m=Z/2,s=h*.24;
+return sv(px,px,`<path d="${d}" fill="${N}"/>${eye(0,0)}${eye(Z-7*u,0)}${eye(0,Z-7*u)}<rect x="${m-w/2}" y="${m-h/2}" width="${w}" height="${h}" rx="${h*.3}" fill="${B}"/><path d="M${m-s*.75} ${m-s}L${m+s} ${m}L${m-s*.75} ${m+s}Z" fill="#fff" stroke="#fff" stroke-width="${s*.35}"/>`,`0 0 ${Z} ${Z}`)};
+if(typeof VIDEO==='string'&&VIDEO.trim())document.getElementById('qr').innerHTML=`<div style="padding:12px">${qrSvg(VIDEO.trim().replace(/\?usp=[^&#]*$/,''),276)}</div>`;
+else{const qi=new Image();qi.onload=()=>{document.getElementById('qr').innerHTML='<img src="aset/qr.png" style="width:300px;height:300px">'};qi.src='aset/qr.png'}
 </script></body></html>

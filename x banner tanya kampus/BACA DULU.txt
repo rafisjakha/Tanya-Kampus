@@ -3,7 +3,8 @@ CARA MELENGKAPI X BANNER
 1. Foto: simpan di sumber/foto dengan nama 1.jpg sampai 5.jpg, sesuai urutan nama di banner.
    Foto tegak dengan rasio 1:2, minimal 850 x 1700 piksel, wajah di tengah.
 2. NIM: sudah terisi dari laporan progress. Kalau perlu diubah, buka sumber/data.js dengan Notepad.
-3. QR video: simpan gambar persegi sebagai sumber/aset/qr.png, minimal 1200 x 1200 piksel.
+3. QR video: tempel tautan video di bagian VIDEO dalam sumber/data.js. QR dibuat otomatis.
+   Akses video harus "Siapa saja yang memiliki link".
 4. Buka sumber/banner.html di Chrome, tekan Ctrl+P, pilih Simpan sebagai PDF,
    lalu aktifkan Grafis latar belakang. Ukuran 80 x 200 cm sudah diatur.
 5. Coba pindai QR dari PDF baru sebelum dicetak.
