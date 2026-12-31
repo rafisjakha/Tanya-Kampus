@@ -29,10 +29,6 @@
 - PIC MBKM menangani: info program MBKM, Surat Rekomendasi/SPTJM, konsultasi program, pemetaan mata kuliah, konversi SKS
 - Kontak: situs resmi MBKM Telkom University; Instagram @mbkm.telkomuniversity; berkas fisik lewat Admin Prodi +62 811 9780 0200
 
-## PIC Innovillage
-- PIC Innovillage menangani: pendaftaran, panduan proposal, pendanaan proyek, pelaporan social project
-- Kontak: WhatsApp Sekretariat +62 812 2200 1203; situs resmi Innovillage; Instagram @innovillage
-
 ## PIC TAK
 - PIC TAK menangani: validasi sertifikat, input dan penyetaraan poin TAK, verifikasi poin syarat sidang akhir
 - Kontak: input mandiri di iGracias menu Student Activities -> Student Activity Transcript; validasi dan keluhan lewat Tim Kemahasiswaan LAAK (loket lantai dasar)

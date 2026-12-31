@@ -6,7 +6,7 @@ from .search import Hit
 NOT_FOUND_TOKEN = "TIDAK_DITEMUKAN"
 
 # Topik utama layanan (scope rapat Kaprodi 23 Oktober 2026). Ubah di sini bila scope berubah.
-TOPICS = "magang, Kerja Praktik (KP), MBKM, Innovillage, konversi TAK, template dokumen, dan tugas akhir"
+TOPICS = "magang, Kerja Praktik (KP), MBKM, konversi TAK, template dokumen, dan tugas akhir"
 IDENTITY = (
     '"Tanya Kampus", asisten informasi Prodi S1 Teknologi Informasi Telkom University Jakarta untuk mahasiswa, '
     f"terutama seputar {TOPICS}"

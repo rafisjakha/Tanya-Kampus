@@ -21,7 +21,6 @@ TOPICS: tuple[tuple[str, str], ...] = (
     ("Magang", r"magang|internship"),
     ("MBKM", r"mbkm|\bwrap\b|kampus merdeka|pertukaran|studi independen"),
     ("TAK", r"\btak\b|transkrip aktivitas|poin keaktifan|\bikk\b|skkm"),
-    ("Innovillage", r"innov?il+age"),
     ("Template & dokumen", r"template|format|surat|formulir|form\b|unduh|download"),
     ("Akademik", r"\bkrs\b|cuti|\bipk\b|\bips\b|\bsks\b|yudisium|wisuda|toefl|eprt|kalender|\buts\b|\buas\b|libur|"
                  r"registrasi|herregistrasi|semester|kelulusan|lulus|nilai|transkrip|dosen wali|perwalian"),

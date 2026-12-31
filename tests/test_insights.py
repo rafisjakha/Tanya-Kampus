@@ -11,7 +11,7 @@ from app.insights import BOT_TOPIC, CHAT_TOPIC, OTHER_TOPIC, assign_topics, ques
     ("mau tanya soal TAK", "TAK"),
     ("kelas 003 besok ada matkul apa?", "Jadwal & ruang"),
     ("dosen kode IAU siapa?", "Dosen"),
-    ("Innovilage itu apa", "Innovillage"),
+    ("cara ikut pertukaran mahasiswa gimana?", "MBKM"),
     ("siapa pengembangmu?", BOT_TOPIC),
     ("tanya kampus itu apa?", BOT_TOPIC),
     ("hellooo", CHAT_TOPIC),

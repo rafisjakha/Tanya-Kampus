@@ -202,7 +202,7 @@ class Query:
 
 _EXCLUDE_RE = re.compile(
     r"\b(sidang|kp|kerja praktik|magang|mbkm|tak|ujian|uts|uas|wisuda|krs|libur|registrasi|bayar|pembayaran|"
-    r"template|tugas akhir|ta|innovillage|cuti|yudisium|beasiswa|internasional)\b"
+    r"template|tugas akhir|ta|cuti|yudisium|beasiswa|internasional)\b"
 )
 _SCHEDULE_WORD_RE = re.compile(
     r"\b(jadwal|kuliah|kul|matkul|makul|mata kuliah|kelas|kls|praktikum|ruang|ruangan|dipakai|dipake|kosong)\b")

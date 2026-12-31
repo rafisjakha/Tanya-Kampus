@@ -75,6 +75,6 @@ def is_identity_question(question: str) -> bool:
 def identity_answer() -> str:
     return (
         "Aku Tanya Kampus, asisten info Prodi S1 Teknologi Informasi Telkom University Jakarta. Kamu bisa tanya "
-        "soal magang, KP, MBKM, Innovillage, TAK, template dokumen, tugas akhir, sampai jadwal kuliah, ruang kosong, "
+        "soal magang, KP, MBKM, TAK, template dokumen, tugas akhir, sampai jadwal kuliah, ruang kosong, "
         "atau kode dosen. Mau tanya apa?"
     )

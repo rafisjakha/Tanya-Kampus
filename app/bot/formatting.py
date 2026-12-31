@@ -16,7 +16,7 @@ TELEGRAM_LIMIT = 4096
 
 WELCOME = (
     "Halo! Aku Tanya Kampus, asisten Prodi S1 Teknologi Informasi Telkom University Jakarta.\n\n"
-    "Aku bantu cari informasi seputar magang, Kerja Praktik (KP), MBKM, Innovillage, konversi TAK, "
+    "Aku bantu cari informasi seputar magang, Kerja Praktik (KP), MBKM, konversi TAK, "
     "template dokumen, dan tugas akhir dari dokumen resmi, lengkap dengan sumbernya.\n\n"
     "Lagi ada kendala, misalnya soal pembayaran atau akun kampus? Ceritakan saja, nanti aku arahkan "
     "ke kontak yang tepat.\n\n"
@@ -49,7 +49,7 @@ TANYA_TEXT = (
 ABOUT = (
     "Tentang Tanya Kampus\n\n"
     "Tanya Kampus adalah chatbot Telegram berbasis RAG (Retrieval-Augmented Generation) yang membantu mahasiswa "
-    "mendapatkan jawaban seputar magang, Kerja Praktik, MBKM, Innovillage, konversi TAK, template dokumen, dan "
+    "mendapatkan jawaban seputar magang, Kerja Praktik, MBKM, konversi TAK, template dokumen, dan "
     "tugas akhir dengan cepat. Jawabannya hanya berdasarkan dokumen resmi Prodi Teknologi Informasi yang sudah "
     "dipublikasikan, lengkap dengan sumbernya.\n\n"
     "Kenapa dibuat? Pedoman magang, KP, MBKM, TAK, tugas akhir, dan berbagai template dokumen tersebar di berbagai kanal "

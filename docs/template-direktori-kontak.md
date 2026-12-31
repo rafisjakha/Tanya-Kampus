@@ -61,10 +61,6 @@ Ketentuan:
 - Menangani: program MBKM, persetujuan, konversi SKS
 - Kontak: <kanal resmi>
 
-## PIC Innovillage
-- Menangani: pendaftaran dan informasi Innovillage
-- Kontak: <kanal resmi>
-
 ## PIC TAK
 - Menangani: pengajuan dan konversi poin TAK
 - Kontak: <kanal resmi>
